@@ -413,6 +413,7 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.contains("capsule|scenario|scheduled-mining\n"));
         assert!(first.contains("capsule|replay_verified|true\n"));
+        assert!(first.contains("fingerprint|capsule|fp:"));
         assert!(first.contains("causal_artifact_begin\n"));
     }
 
@@ -426,6 +427,7 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.contains("# Run Capsule"));
         assert!(first.contains("scenario: proposal-adapter"));
+        assert!(first.contains("fingerprints:\n"));
         assert!(first.contains("proposal_rejected_count: 1"));
     }
 
@@ -436,7 +438,21 @@ mod tests {
 
         assert!(output.starts_with("capsule|scenario|scheduled-mining\n"));
         assert!(output.contains("events|event_count|14\n"));
+        assert!(output.contains("fingerprint|capsule|fp:"));
         assert!(output.contains("artifact|scenario|scheduled-mining\n"));
+    }
+
+    #[test]
+    fn cli_capsule_fingerprint_is_deterministic_across_repeated_runs() {
+        let first = run_cli(["export-capsule", "scheduled-mining", "lines"])
+            .expect("capsule should export");
+        let second = run_cli(["export-capsule", "scheduled-mining", "lines"])
+            .expect("capsule should export");
+
+        assert_eq!(
+            capsule_fingerprint_line(&first),
+            capsule_fingerprint_line(&second)
+        );
     }
 
     #[test]
@@ -494,6 +510,13 @@ mod tests {
         assert!(!output.contains("Projects/piestyx"));
         assert!(!output.contains("2026-"));
         assert!(!output.contains("UTC"));
+    }
+
+    fn capsule_fingerprint_line(output: &str) -> &str {
+        output
+            .lines()
+            .find(|line| line.starts_with("fingerprint|capsule|"))
+            .expect("capsule fingerprint line should be present")
     }
 
     #[test]

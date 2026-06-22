@@ -64,6 +64,8 @@ WP12 connects the optional BEAM adapter to the Rust CLI through a controlled ext
 
 WP13 adds deterministic run capsules. A capsule is a derived proof bundle over a known scenario run: state summaries, event summaries, replay verification, causal artifact output, and execution notes. Capsules do not mutate state and are not execution mechanisms.
 
+WP14 adds deterministic fingerprints for state summaries, event summaries, event streams, causal artifacts, and run capsules. Fingerprints are computed from canonical line exports and are equivalence aids only, not cryptographic integrity guarantees.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
@@ -110,3 +112,5 @@ WP10 adds adapter-level supervision only. It does not add distributed BEAM clust
 WP11 adds CLI process output only. WP12 allows the optional BEAM adapter to call that CLI through an allowlisted process boundary, but it does not add distributed BEAM clustering, NIFs, FFI, networking, persistence, or production orchestration.
 
 WP13 adds stdout capsule exports only. It does not add database persistence, file-backed capsule writing by default, timestamps, state hashing, or cryptographic proofs.
+
+WP14 adds dependency-free FNV-1a fingerprints over canonical text. It does not add cryptographic signing, tamper resistance, persistence, networking, or replay semantic changes.

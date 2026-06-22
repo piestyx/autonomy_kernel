@@ -1,5 +1,9 @@
-use autonomy_core::{EventId, Quantity, Tick};
-use autonomy_sim::{ResourceKind, WorkerStatus, WorldState};
+use autonomy_core::{fingerprint_lines, EventId, Fingerprint, Quantity, SimError, Tick};
+use autonomy_sim::{
+    DecisionKind, FailureReason, ObjectiveKind, ParsedProposal, PolicyError, ProposalError,
+    ProposalRejection, ProposalValidationError, ProposedObjective, RecoveryKind, ResourceKind,
+    ScheduleBlockReason, ScheduleOutcome, TaskKind, WorkerAction, WorkerStatus, WorldState,
+};
 
 use crate::{
     artifact::{build_causal_artifact, export_artifact_lines},
@@ -52,6 +56,16 @@ pub struct EventSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunCapsuleFingerprints {
+    pub initial_state: Fingerprint,
+    pub final_state: Fingerprint,
+    pub event_stream: Fingerprint,
+    pub event_summary: Fingerprint,
+    pub causal_artifact: Fingerprint,
+    pub capsule: Fingerprint,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RunCapsule {
     pub scenario_name: String,
     pub status: RunCapsuleStatus,
@@ -61,6 +75,7 @@ pub struct RunCapsule {
     pub event_summary: EventSummary,
     pub causal_artifact_lines: String,
     pub notes: Vec<String>,
+    pub fingerprints: RunCapsuleFingerprints,
 }
 
 pub fn summarize_state(state: &WorldState) -> StateSummary {
@@ -125,6 +140,48 @@ pub fn summarize_events(events: &[EventEnvelope]) -> EventSummary {
     }
 }
 
+pub fn export_state_summary_lines(label: &str, summary: &StateSummary) -> String {
+    let mut output = String::new();
+    push_state_summary_lines(&mut output, label, summary);
+    output
+}
+
+pub fn fingerprint_state_summary(summary: &StateSummary) -> Fingerprint {
+    fingerprint_lines(&export_state_summary_lines("state", summary))
+}
+
+pub fn export_event_summary_lines(summary: &EventSummary) -> String {
+    let mut output = String::new();
+    push_event_summary_lines(&mut output, summary);
+    output
+}
+
+pub fn fingerprint_event_summary(summary: &EventSummary) -> Fingerprint {
+    fingerprint_lines(&export_event_summary_lines(summary))
+}
+
+pub fn export_event_stream_lines(events: &[EventEnvelope]) -> String {
+    let mut output = String::new();
+    for event in events {
+        output.push_str("event|");
+        output.push_str(&event.id.value().to_string());
+        output.push_str("|tick=");
+        output.push_str(&event.tick.value().to_string());
+        output.push('|');
+        push_event_kind_lines(&mut output, &event.kind);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn fingerprint_event_stream(events: &[EventEnvelope]) -> Fingerprint {
+    fingerprint_lines(&export_event_stream_lines(events))
+}
+
+pub fn fingerprint_causal_artifact_lines(lines: &str) -> Fingerprint {
+    fingerprint_lines(lines)
+}
+
 pub fn build_run_capsule(
     scenario_name: &str,
     initial_state: &WorldState,
@@ -133,8 +190,17 @@ pub fn build_run_capsule(
     replay_verified: bool,
 ) -> RunCapsule {
     let artifact = build_causal_artifact(scenario_name, events, replay_verified);
+    let initial_state = summarize_state(initial_state);
+    let final_state = summarize_state(final_state);
+    let event_summary = summarize_events(events);
+    let causal_artifact_lines = export_artifact_lines(&artifact);
+    let initial_state_fingerprint = fingerprint_state_summary(&initial_state);
+    let final_state_fingerprint = fingerprint_state_summary(&final_state);
+    let event_stream_fingerprint = fingerprint_event_stream(events);
+    let event_summary_fingerprint = fingerprint_event_summary(&event_summary);
+    let causal_artifact_fingerprint = fingerprint_causal_artifact_lines(&causal_artifact_lines);
 
-    RunCapsule {
+    let mut capsule = RunCapsule {
         scenario_name: scenario_name.to_string(),
         status: if replay_verified {
             RunCapsuleStatus::Ok
@@ -142,15 +208,27 @@ pub fn build_run_capsule(
             RunCapsuleStatus::Failed
         },
         replay_verified,
-        initial_state: summarize_state(initial_state),
-        final_state: summarize_state(final_state),
-        event_summary: summarize_events(events),
-        causal_artifact_lines: export_artifact_lines(&artifact),
+        initial_state,
+        final_state,
+        event_summary,
+        causal_artifact_lines,
         notes: vec![
             "generated_from_known_scenario".to_string(),
             "no_files_written".to_string(),
         ],
-    }
+        fingerprints: RunCapsuleFingerprints {
+            initial_state: initial_state_fingerprint,
+            final_state: final_state_fingerprint,
+            event_stream: event_stream_fingerprint,
+            event_summary: event_summary_fingerprint,
+            causal_artifact: causal_artifact_fingerprint,
+            capsule: Fingerprint::new(0),
+        },
+    };
+    capsule.fingerprints.capsule = fingerprint_lines(
+        &export_run_capsule_lines_without_capsule_fingerprint(&capsule),
+    );
+    capsule
 }
 
 pub fn run_capsule_for_scenario(scenario_name: &str) -> Result<RunCapsule, ScenarioError> {
@@ -180,6 +258,26 @@ pub fn export_run_capsule_text(capsule: &RunCapsule) -> String {
     output.push_str(bool_label(capsule.replay_verified));
     output.push_str("\n\n");
 
+    output.push_str("fingerprints:\n");
+    output.push_str("initial_state: ");
+    output.push_str(&capsule.fingerprints.initial_state.to_string());
+    output.push('\n');
+    output.push_str("final_state: ");
+    output.push_str(&capsule.fingerprints.final_state.to_string());
+    output.push('\n');
+    output.push_str("event_stream: ");
+    output.push_str(&capsule.fingerprints.event_stream.to_string());
+    output.push('\n');
+    output.push_str("event_summary: ");
+    output.push_str(&capsule.fingerprints.event_summary.to_string());
+    output.push('\n');
+    output.push_str("causal_artifact: ");
+    output.push_str(&capsule.fingerprints.causal_artifact.to_string());
+    output.push('\n');
+    output.push_str("capsule: ");
+    output.push_str(&capsule.fingerprints.capsule.to_string());
+    output.push_str("\n\n");
+
     output.push_str("initial_state:\n");
     push_state_summary_text(&mut output, &capsule.initial_state);
     output.push('\n');
@@ -206,6 +304,14 @@ pub fn export_run_capsule_text(capsule: &RunCapsule) -> String {
 }
 
 pub fn export_run_capsule_lines(capsule: &RunCapsule) -> String {
+    let mut output = export_run_capsule_lines_without_capsule_fingerprint(capsule);
+    output.push_str("fingerprint|capsule|");
+    output.push_str(&capsule.fingerprints.capsule.to_string());
+    output.push('\n');
+    output
+}
+
+fn export_run_capsule_lines_without_capsule_fingerprint(capsule: &RunCapsule) -> String {
     let mut output = String::new();
     output.push_str("capsule|scenario|");
     output.push_str(&escape_line_field(&capsule.scenario_name));
@@ -215,6 +321,21 @@ pub fn export_run_capsule_lines(capsule: &RunCapsule) -> String {
     output.push('\n');
     output.push_str("capsule|replay_verified|");
     output.push_str(bool_label(capsule.replay_verified));
+    output.push('\n');
+    output.push_str("fingerprint|initial_state|");
+    output.push_str(&capsule.fingerprints.initial_state.to_string());
+    output.push('\n');
+    output.push_str("fingerprint|final_state|");
+    output.push_str(&capsule.fingerprints.final_state.to_string());
+    output.push('\n');
+    output.push_str("fingerprint|event_stream|");
+    output.push_str(&capsule.fingerprints.event_stream.to_string());
+    output.push('\n');
+    output.push_str("fingerprint|event_summary|");
+    output.push_str(&capsule.fingerprints.event_summary.to_string());
+    output.push('\n');
+    output.push_str("fingerprint|causal_artifact|");
+    output.push_str(&capsule.fingerprints.causal_artifact.to_string());
     output.push('\n');
 
     push_state_summary_lines(&mut output, "initial", &capsule.initial_state);
@@ -245,6 +366,441 @@ fn run_known_scenario(scenario_name: &str) -> Result<ScenarioRun, ScenarioError>
         "proposal-adapter" => run_proposal_adapter(),
         _ => Err(ScenarioError::ObjectiveNotSatisfied),
     }
+}
+
+fn push_event_kind_lines(output: &mut String, kind: &EventKind) {
+    match kind {
+        EventKind::ProposalReceived { text } => {
+            output.push_str("ProposalReceived|text_fp=");
+            output.push_str(&fingerprint_lines(text).to_string());
+            output.push_str("|lines=");
+            output.push_str(&text.lines().count().to_string());
+        }
+        EventKind::ProposalParsed { proposal } => {
+            output.push_str("ProposalParsed|");
+            output.push_str(&parsed_proposal_label(proposal));
+        }
+        EventKind::ProposalAccepted { proposal } => {
+            output.push_str("ProposalAccepted|");
+            output.push_str(&parsed_proposal_label(proposal));
+        }
+        EventKind::ProposalRejected { rejection } => {
+            output.push_str("ProposalRejected|");
+            output.push_str(&proposal_rejection_label(rejection));
+        }
+        EventKind::ObjectiveAccepted { objective } => {
+            output.push_str("ObjectiveAccepted|objective=");
+            output.push_str(&objective.id.value().to_string());
+            match &objective.kind {
+                ObjectiveKind::MaintainStockpile { resource, minimum } => {
+                    output.push_str("|kind=MaintainStockpile|resource=");
+                    output.push_str(resource_label(*resource));
+                    output.push_str("|minimum=");
+                    output.push_str(&minimum.value().to_string());
+                }
+            }
+        }
+        EventKind::DecisionEmitted { decision } => {
+            output.push_str("DecisionEmitted|decision=");
+            output.push_str(&decision.id.value().to_string());
+            output.push_str("|objective=");
+            output.push_str(&decision.objective_id.value().to_string());
+            match &decision.kind {
+                DecisionKind::CreateTask { task_id } => {
+                    output.push_str("|kind=CreateTask|task=");
+                    output.push_str(&task_id.value().to_string());
+                }
+            }
+        }
+        EventKind::TaskCreated { task } => {
+            output.push_str("TaskCreated|task=");
+            output.push_str(&task.id.value().to_string());
+            output.push_str("|objective=");
+            output.push_str(&task.objective_id.value().to_string());
+            output.push_str("|decision=");
+            output.push_str(&optional_id_label(task.decision_id.map(|id| id.value())));
+            match &task.kind {
+                TaskKind::MineResource {
+                    resource,
+                    quantity,
+                    node_id,
+                } => {
+                    output.push_str("|kind=MineResource|resource=");
+                    output.push_str(resource_label(*resource));
+                    output.push_str("|quantity=");
+                    output.push_str(&quantity.value().to_string());
+                    output.push_str("|node=");
+                    output.push_str(&node_id.value().to_string());
+                }
+                TaskKind::DepositResource { storage_id } => {
+                    output.push_str("|kind=DepositResource|storage=");
+                    output.push_str(&storage_id.value().to_string());
+                }
+            }
+        }
+        EventKind::TaskAssigned { assignment } => {
+            output.push_str("TaskAssigned|assignment=");
+            output.push_str(&assignment.id.value().to_string());
+            output.push_str("|task=");
+            output.push_str(&assignment.task_id.value().to_string());
+            output.push_str("|worker=");
+            output.push_str(&assignment.worker_id.value().to_string());
+        }
+        EventKind::FailureInjected { worker_id, reason } => {
+            output.push_str("FailureInjected|worker=");
+            output.push_str(&worker_id.value().to_string());
+            output.push_str("|reason=");
+            output.push_str(failure_reason_label(*reason));
+        }
+        EventKind::RecoveryEmitted {
+            worker_id,
+            recovery,
+        } => {
+            output.push_str("RecoveryEmitted|worker=");
+            output.push_str(&worker_id.value().to_string());
+            output.push_str("|recovery=");
+            output.push_str(recovery_kind_label(*recovery));
+        }
+        EventKind::SchedulerEmitted {
+            assignment_id,
+            outcome,
+        } => {
+            output.push_str("SchedulerEmitted|assignment=");
+            output.push_str(&assignment_id.value().to_string());
+            output.push('|');
+            output.push_str(&schedule_outcome_label(outcome));
+        }
+        EventKind::PolicyAccepted { action, context } => {
+            output.push_str("PolicyAccepted|assignment=");
+            output.push_str(&optional_id_label(
+                context.assignment_id.map(|id| id.value()),
+            ));
+            output.push_str("|action=");
+            output.push_str(&action_label(action));
+        }
+        EventKind::PolicyRejected {
+            action,
+            context,
+            error,
+        } => {
+            output.push_str("PolicyRejected|assignment=");
+            output.push_str(&optional_id_label(
+                context.assignment_id.map(|id| id.value()),
+            ));
+            output.push_str("|action=");
+            output.push_str(&action_label(action));
+            output.push_str("|error=");
+            output.push_str(&policy_error_label(error));
+        }
+        EventKind::ActionRequested { action, context } => {
+            output.push_str("ActionRequested|assignment=");
+            output.push_str(&optional_id_label(
+                context.assignment_id.map(|id| id.value()),
+            ));
+            output.push_str("|action=");
+            output.push_str(&action_label(action));
+        }
+        EventKind::ActionApplied {
+            action,
+            context,
+            resulting_tick,
+        } => {
+            output.push_str("ActionApplied|assignment=");
+            output.push_str(&optional_id_label(
+                context.assignment_id.map(|id| id.value()),
+            ));
+            output.push_str("|action=");
+            output.push_str(&action_label(action));
+            output.push_str("|resulting_tick=");
+            output.push_str(&resulting_tick.value().to_string());
+        }
+        EventKind::ActionRejected {
+            action,
+            context,
+            error,
+        } => {
+            output.push_str("ActionRejected|assignment=");
+            output.push_str(&optional_id_label(
+                context.assignment_id.map(|id| id.value()),
+            ));
+            output.push_str("|action=");
+            output.push_str(&action_label(action));
+            output.push_str("|error=");
+            output.push_str(&sim_error_label(error));
+        }
+    }
+}
+
+fn parsed_proposal_label(proposal: &ParsedProposal) -> String {
+    let ProposedObjective::MaintainStockpile { resource, minimum } = &proposal.objective;
+    format!(
+        "objective=MaintainStockpile|resource={}|minimum={}|worker={}|node={}|storage={}|mine_quantity={}",
+        resource_label(*resource),
+        minimum.value(),
+        proposal.worker_id.value(),
+        proposal.resource_node_id.value(),
+        proposal.storage_id.value(),
+        proposal.mine_quantity.value()
+    )
+}
+
+fn proposal_rejection_label(rejection: &ProposalRejection) -> String {
+    match rejection {
+        ProposalRejection::Parse(error) => {
+            format!("category=Parse|{}", proposal_error_label(error))
+        }
+        ProposalRejection::Validation(error) => {
+            format!(
+                "category=Validation|{}",
+                proposal_validation_error_label(error)
+            )
+        }
+    }
+}
+
+fn proposal_error_label(error: &ProposalError) -> String {
+    match error {
+        ProposalError::EmptyInput => "error=EmptyInput".to_string(),
+        ProposalError::MalformedLine(line) => {
+            format!("error=MalformedLine|line_fp={}", fingerprint_lines(line))
+        }
+        ProposalError::UnknownKey(key) => {
+            format!("error=UnknownKey|key={}", escape_line_field(key))
+        }
+        ProposalError::DuplicateKey(key) => {
+            format!("error=DuplicateKey|key={}", escape_line_field(key))
+        }
+        ProposalError::MissingKey(key) => format!("error=MissingKey|key={key}"),
+        ProposalError::InvalidInteger { key, value } => format!(
+            "error=InvalidInteger|key={key}|value={}",
+            escape_line_field(value)
+        ),
+        ProposalError::UnsupportedObjective(value) => format!(
+            "error=UnsupportedObjective|value={}",
+            escape_line_field(value)
+        ),
+        ProposalError::UnsupportedResource(value) => {
+            format!(
+                "error=UnsupportedResource|value={}",
+                escape_line_field(value)
+            )
+        }
+        ProposalError::InvalidQuantity { key } => format!("error=InvalidQuantity|key={key}"),
+    }
+}
+
+fn proposal_validation_error_label(error: &ProposalValidationError) -> String {
+    match error {
+        ProposalValidationError::UnknownWorker { worker_id } => {
+            format!("error=UnknownWorker|worker={}", worker_id.value())
+        }
+        ProposalValidationError::UnknownResourceNode { node_id } => {
+            format!("error=UnknownResourceNode|node={}", node_id.value())
+        }
+        ProposalValidationError::UnknownStorage { storage_id } => {
+            format!("error=UnknownStorage|storage={}", storage_id.value())
+        }
+        ProposalValidationError::ResourceMismatch { expected, actual } => format!(
+            "error=ResourceMismatch|expected={}|actual={}",
+            resource_label(*expected),
+            resource_label(*actual)
+        ),
+        ProposalValidationError::InvalidQuantity { key } => {
+            format!("error=InvalidQuantity|key={key}")
+        }
+        ProposalValidationError::InsufficientResource {
+            node_id,
+            requested,
+            remaining,
+        } => format!(
+            "error=InsufficientResource|node={}|requested={}|remaining={}",
+            node_id.value(),
+            requested.value(),
+            remaining.value()
+        ),
+    }
+}
+
+fn schedule_outcome_label(outcome: &ScheduleOutcome) -> String {
+    match outcome {
+        ScheduleOutcome::Action {
+            assignment_id,
+            action,
+        } => format!(
+            "outcome=Action|assignment={}|action={}",
+            assignment_id.value(),
+            action_label(action)
+        ),
+        ScheduleOutcome::Complete { assignment_id } => {
+            format!("outcome=Complete|assignment={}", assignment_id.value())
+        }
+        ScheduleOutcome::Blocked {
+            assignment_id,
+            reason,
+        } => format!(
+            "outcome=Blocked|assignment={}|reason={}",
+            assignment_id.value(),
+            schedule_block_reason_label(*reason)
+        ),
+    }
+}
+
+fn action_label(action: &WorkerAction) -> String {
+    match action {
+        WorkerAction::Move { worker_id, to } => {
+            format!("Move|worker={}|to={},{}", worker_id.value(), to.x, to.y)
+        }
+        WorkerAction::Mine {
+            worker_id,
+            node_id,
+            quantity,
+        } => format!(
+            "Mine|worker={}|node={}|quantity={}",
+            worker_id.value(),
+            node_id.value(),
+            quantity.value()
+        ),
+        WorkerAction::Deposit {
+            worker_id,
+            storage_id,
+        } => format!(
+            "Deposit|worker={}|storage={}",
+            worker_id.value(),
+            storage_id.value()
+        ),
+        WorkerAction::Recharge { worker_id, amount } => {
+            format!(
+                "Recharge|worker={}|amount={}",
+                worker_id.value(),
+                amount.value()
+            )
+        }
+        WorkerAction::Wait { worker_id } => format!("Wait|worker={}", worker_id.value()),
+        WorkerAction::DisableWorker { worker_id } => {
+            format!("DisableWorker|worker={}", worker_id.value())
+        }
+        WorkerAction::RepairWorker { worker_id } => {
+            format!("RepairWorker|worker={}", worker_id.value())
+        }
+    }
+}
+
+fn policy_error_label(error: &PolicyError) -> String {
+    match error {
+        PolicyError::BatteryReserveViolation {
+            worker_id,
+            current,
+            required_reserve,
+            action_cost,
+        } => format!(
+            "BatteryReserveViolation|worker={}|current={}|reserve={}|cost={}",
+            worker_id.value(),
+            current.value(),
+            required_reserve.value(),
+            action_cost.value()
+        ),
+        PolicyError::DisableWorkerNotAllowed { worker_id } => {
+            format!("DisableWorkerNotAllowed|worker={}", worker_id.value())
+        }
+        PolicyError::RepairWorkerNotAllowed { worker_id } => {
+            format!("RepairWorkerNotAllowed|worker={}", worker_id.value())
+        }
+        PolicyError::MineQuantityLimitExceeded { requested, maximum } => format!(
+            "MineQuantityLimitExceeded|requested={}|maximum={}",
+            requested.value(),
+            maximum.value()
+        ),
+        PolicyError::UnknownWorker { worker_id } => {
+            format!("UnknownWorker|worker={}", worker_id.value())
+        }
+    }
+}
+
+fn sim_error_label(error: &SimError) -> String {
+    match error {
+        SimError::UnknownWorker(worker_id) => {
+            format!("UnknownWorker|worker={}", worker_id.value())
+        }
+        SimError::UnknownResourceNode(node_id) => {
+            format!("UnknownResourceNode|node={}", node_id.value())
+        }
+        SimError::UnknownStorage(storage_id) => {
+            format!("UnknownStorage|storage={}", storage_id.value())
+        }
+        SimError::WorkerDisabled(worker_id) => {
+            format!("WorkerDisabled|worker={}", worker_id.value())
+        }
+        SimError::InvalidAction(reason) => {
+            format!("InvalidAction|reason={}", escape_line_field(reason))
+        }
+        SimError::InsufficientBattery {
+            worker_id,
+            required,
+            available,
+        } => format!(
+            "InsufficientBattery|worker={}|required={}|available={}",
+            worker_id.value(),
+            required.value(),
+            available.value()
+        ),
+        SimError::InsufficientResource {
+            resource_node_id,
+            requested,
+            available,
+        } => format!(
+            "InsufficientResource|node={}|requested={}|available={}",
+            resource_node_id.value(),
+            requested.value(),
+            available.value()
+        ),
+        SimError::NotAdjacent { from, to } => format!(
+            "NotAdjacent|from={},{}|to={},{}",
+            from.x, from.y, to.x, to.y
+        ),
+        SimError::CapacityExceeded { current, added } => format!(
+            "CapacityExceeded|current={}|added={}",
+            current.value(),
+            added.value()
+        ),
+        SimError::TickOverflow => "TickOverflow".to_string(),
+    }
+}
+
+fn schedule_block_reason_label(reason: ScheduleBlockReason) -> &'static str {
+    match reason {
+        ScheduleBlockReason::UnknownWorker => "UnknownWorker",
+        ScheduleBlockReason::UnknownTask => "UnknownTask",
+        ScheduleBlockReason::UnknownResourceNode => "UnknownResourceNode",
+        ScheduleBlockReason::UnknownStorage => "UnknownStorage",
+        ScheduleBlockReason::WorkerDisabled => "WorkerDisabled",
+        ScheduleBlockReason::WorkerAlreadyCarrying => "WorkerAlreadyCarrying",
+        ScheduleBlockReason::WorkerNotCarrying => "WorkerNotCarrying",
+        ScheduleBlockReason::UnsupportedTask => "UnsupportedTask",
+    }
+}
+
+fn failure_reason_label(reason: FailureReason) -> &'static str {
+    match reason {
+        FailureReason::Injected => "Injected",
+    }
+}
+
+fn recovery_kind_label(recovery: RecoveryKind) -> &'static str {
+    match recovery {
+        RecoveryKind::RepairWorker => "RepairWorker",
+    }
+}
+
+fn resource_label(resource: ResourceKind) -> &'static str {
+    match resource {
+        ResourceKind::Iron => "Iron",
+    }
+}
+
+fn optional_id_label(value: Option<u64>) -> String {
+    value
+        .map(|value| value.to_string())
+        .unwrap_or_else(|| "none".to_string())
 }
 
 fn push_state_summary_text(output: &mut String, summary: &StateSummary) {
@@ -428,19 +984,23 @@ fn escape_line_field(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use autonomy_core::{EventId, Quantity};
+    use autonomy_core::{fingerprint_lines, EventId, Quantity};
     use autonomy_sim::{
         build_mining_bootstrap_world, WorkerStatus, MINING_BOOTSTRAP_INITIAL_NODE_IRON,
         MINING_BOOTSTRAP_WORKER_ID,
     };
 
     use crate::{
+        artifact::{build_causal_artifact, export_artifact_lines},
         run_capsule::{
-            export_run_capsule_lines, export_run_capsule_text, run_capsule_for_scenario,
-            summarize_events, summarize_state,
+            export_event_stream_lines, export_event_summary_lines, export_run_capsule_lines,
+            export_run_capsule_lines_without_capsule_fingerprint, export_run_capsule_text,
+            export_state_summary_lines, fingerprint_causal_artifact_lines,
+            fingerprint_event_stream, fingerprint_event_summary, fingerprint_state_summary,
+            run_capsule_for_scenario, summarize_events, summarize_state,
         },
         scenario::{
-            run_mining_bootstrap, run_policy_gate, run_proposal_adapter,
+            run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_scheduled_mining,
             run_worker_failure_recovery,
         },
     };
@@ -460,6 +1020,15 @@ mod tests {
         assert_eq!(
             summary.total_resource_iron_remaining,
             MINING_BOOTSTRAP_INITIAL_NODE_IRON
+        );
+
+        assert_eq!(
+            export_state_summary_lines("state", &summary),
+            "state|tick|0\nstate|worker_count|1\nstate|active_workers|1\nstate|disabled_workers|0\nstate|resource_node_count|1\nstate|storage_count|1\nstate|total_storage_iron|0\nstate|total_resource_iron_remaining|100\n"
+        );
+        assert_eq!(
+            fingerprint_state_summary(&summary),
+            fingerprint_state_summary(&summary)
         );
     }
 
@@ -493,6 +1062,14 @@ mod tests {
         assert_eq!(summary.proposal_rejected_count, 0);
         assert_eq!(summary.failure_event_count, 0);
         assert_eq!(summary.recovery_event_count, 0);
+        assert_eq!(
+            export_event_summary_lines(&summary),
+            "events|event_count|12\nevents|first_event_id|1\nevents|last_event_id|12\nevents|action_applied_count|4\nevents|action_rejected_count|0\nevents|policy_rejected_count|0\nevents|proposal_rejected_count|0\nevents|failure_event_count|0\nevents|recovery_event_count|0\n"
+        );
+        assert_eq!(
+            fingerprint_event_summary(&summary),
+            fingerprint_event_summary(&summary)
+        );
     }
 
     #[test]
@@ -539,7 +1116,72 @@ mod tests {
             assert!(capsule.replay_verified);
             assert!(capsule.event_summary.event_count > 0);
             assert!(capsule.causal_artifact_lines.contains("artifact|scenario|"));
+            assert!(capsule
+                .fingerprints
+                .initial_state
+                .to_string()
+                .starts_with("fp:"));
+            assert!(capsule
+                .fingerprints
+                .final_state
+                .to_string()
+                .starts_with("fp:"));
+            assert!(capsule
+                .fingerprints
+                .event_stream
+                .to_string()
+                .starts_with("fp:"));
+            assert!(capsule
+                .fingerprints
+                .event_summary
+                .to_string()
+                .starts_with("fp:"));
+            assert!(capsule
+                .fingerprints
+                .causal_artifact
+                .to_string()
+                .starts_with("fp:"));
+            assert!(capsule.fingerprints.capsule.to_string().starts_with("fp:"));
         }
+    }
+
+    #[test]
+    fn event_stream_canonical_lines_and_fingerprint_are_deterministic() {
+        let run = run_scheduled_mining().expect("scenario should run");
+        let first_lines = export_event_stream_lines(&run.events);
+        let second_lines = export_event_stream_lines(&run.events);
+
+        assert_eq!(first_lines, second_lines);
+        assert!(first_lines.contains("event|1|tick=0|ObjectiveAccepted|objective=1"));
+        assert!(first_lines.contains("ActionApplied|assignment=1|action=Mine"));
+        assert_eq!(
+            fingerprint_event_stream(&run.events),
+            fingerprint_event_stream(&run.events)
+        );
+    }
+
+    #[test]
+    fn event_stream_fingerprint_changes_when_event_stream_changes() {
+        let run = run_scheduled_mining().expect("scenario should run");
+        let mut truncated_events = run.events.clone();
+        truncated_events.pop();
+
+        assert_ne!(
+            fingerprint_event_stream(&run.events),
+            fingerprint_event_stream(&truncated_events)
+        );
+    }
+
+    #[test]
+    fn causal_artifact_fingerprint_is_deterministic() {
+        let run = run_scheduled_mining().expect("scenario should run");
+        let artifact = build_causal_artifact("scheduled-mining", &run.events, true);
+        let lines = export_artifact_lines(&artifact);
+
+        assert_eq!(
+            fingerprint_causal_artifact_lines(&lines),
+            fingerprint_causal_artifact_lines(&lines)
+        );
     }
 
     #[test]
@@ -553,6 +1195,8 @@ mod tests {
         );
         assert!(export_run_capsule_text(&first).contains("# Run Capsule"));
         assert!(export_run_capsule_text(&first).contains("scenario: scheduled-mining"));
+        assert!(export_run_capsule_text(&first).contains("fingerprints:\n"));
+        assert!(export_run_capsule_text(&first).contains("capsule: fp:"));
     }
 
     #[test]
@@ -565,6 +1209,44 @@ mod tests {
             export_run_capsule_lines(&second)
         );
         assert!(export_run_capsule_lines(&first).contains("capsule|scenario|scheduled-mining\n"));
+        assert!(export_run_capsule_lines(&first).contains("fingerprint|initial_state|fp:"));
+        assert!(export_run_capsule_lines(&first).contains("fingerprint|capsule|fp:"));
+    }
+
+    #[test]
+    fn capsule_fingerprint_excludes_its_own_fingerprint_line() {
+        let capsule = run_capsule_for_scenario("scheduled-mining").expect("capsule should build");
+        let fingerprint_input = export_run_capsule_lines_without_capsule_fingerprint(&capsule);
+
+        assert!(!fingerprint_input.contains("fingerprint|capsule|"));
+        assert_eq!(
+            fingerprint_lines(&fingerprint_input),
+            capsule.fingerprints.capsule
+        );
+        assert!(export_run_capsule_lines(&capsule).ends_with(&format!(
+            "fingerprint|capsule|{}\n",
+            capsule.fingerprints.capsule
+        )));
+    }
+
+    #[test]
+    fn repeated_capsule_generation_produces_identical_fingerprints() {
+        let first = run_capsule_for_scenario("proposal-adapter").expect("capsule should build");
+        let second = run_capsule_for_scenario("proposal-adapter").expect("capsule should build");
+
+        assert_eq!(first.fingerprints, second.fingerprints);
+        assert_eq!(first.fingerprints.capsule, second.fingerprints.capsule);
+    }
+
+    #[test]
+    fn different_known_scenarios_produce_different_capsule_fingerprints() {
+        let scheduled = run_capsule_for_scenario("scheduled-mining").expect("capsule should build");
+        let proposal = run_capsule_for_scenario("proposal-adapter").expect("capsule should build");
+
+        assert_ne!(
+            scheduled.fingerprints.capsule,
+            proposal.fingerprints.capsule
+        );
     }
 
     #[test]

@@ -59,6 +59,8 @@ The CLI supports:
 
 Artifact and capsule export use existing Rust APIs. They do not write files by default.
 
+Capsule exports include deterministic fingerprints. These fingerprints are derived from canonical line exports and are intended for equivalence checks only.
+
 ## Output Determinism
 
 CLI output is designed to be deterministic:
@@ -68,6 +70,7 @@ CLI output is designed to be deterministic:
 - No machine-specific absolute paths.
 - Stable scenario ordering.
 - Stable summary keys and error messages.
+- Stable fingerprint formatting.
 
 `run-scenario` output uses this shape:
 
@@ -104,6 +107,7 @@ The CLI does not:
 - Run asynchronously.
 - Execute arbitrary scripts.
 - Persist event logs or artifacts.
+- Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.
 - Call live LLM providers.
 - Transfer kernel authority to the BEAM adapter.

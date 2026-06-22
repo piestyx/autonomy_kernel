@@ -24,8 +24,11 @@ pub use event_log::{
 };
 pub use replay::{replay_events, ReplayError};
 pub use run_capsule::{
-    build_run_capsule, export_run_capsule_lines, export_run_capsule_text, run_capsule_for_scenario,
-    summarize_events, summarize_state, EventSummary, RunCapsule, RunCapsuleStatus, StateSummary,
+    build_run_capsule, export_event_stream_lines, export_event_summary_lines,
+    export_run_capsule_lines, export_run_capsule_text, export_state_summary_lines,
+    fingerprint_causal_artifact_lines, fingerprint_event_stream, fingerprint_event_summary,
+    fingerprint_state_summary, run_capsule_for_scenario, summarize_events, summarize_state,
+    EventSummary, RunCapsule, RunCapsuleFingerprints, RunCapsuleStatus, StateSummary,
 };
 pub use scenario::{
     mining_bootstrap_stockpile_quantity, run_mining_bootstrap, run_policy_gate,

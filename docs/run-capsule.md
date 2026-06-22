@@ -14,6 +14,7 @@ Run capsules make a scenario run easier to review as one artifact. They combine:
 - Event stream summary.
 - Replay verification result.
 - Causal artifact export.
+- Deterministic fingerprints.
 - Execution notes.
 
 The event log remains the source of truth. Replay remains the state reconstruction mechanism. The capsule is a derived evidence bundle, not an execution mechanism.
@@ -30,6 +31,21 @@ Capsules are generated from existing scenario runners. The construction path:
 6. Returns deterministic text output.
 
 Capsule generation does not write files by default and does not mutate world state.
+
+## Fingerprints
+
+WP14 adds grouped fingerprints to each capsule:
+
+- Initial state summary fingerprint.
+- Final state summary fingerprint.
+- Event stream fingerprint.
+- Event summary fingerprint.
+- Causal artifact fingerprint.
+- Capsule fingerprint.
+
+Fingerprints are computed from canonical line exports. The capsule fingerprint is computed from the line-based capsule export without the capsule fingerprint line itself, avoiding recursive self-inclusion.
+
+Fingerprints are deterministic equivalence aids. They are not cryptographic signatures and do not prove tamper resistance.
 
 ## State Summary
 
@@ -78,6 +94,7 @@ Both formats avoid:
 - Random IDs.
 - Machine-specific absolute paths.
 - Filesystem writes by default.
+- Cryptographic signing claims.
 
 ## Boundaries
 
@@ -86,6 +103,7 @@ Run capsules do not:
 - Persist event logs or artifacts to disk by default.
 - Add database storage.
 - Add state hashing or cryptographic proofs.
+- Add cryptographic signing or tamper-resistance guarantees.
 - Add networking, HTTP, async runtime, UI, or live model calls.
 - Change replay semantics.
 - Change scheduler, policy, proposal, or reducer behavior.

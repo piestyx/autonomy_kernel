@@ -4,7 +4,7 @@ Autonomy Kernel is a deterministic control substrate for AI-operated distributed
 
 It allows high-level intent to be decomposed into bounded, traceable, semi-autonomous execution while preserving replayability, auditability, failure isolation, and constraint enforcement.
 
-Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, deterministic run capsules, a constrained proposal adapter boundary, an optional BEAM supervision adapter experiment, a deterministic Rust CLI boundary, and a controlled BEAM-to-Rust CLI process boundary. Live model calls, general planning, persistence, distributed supervision, UI, and production integrations have not started.
+Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, deterministic run capsules, deterministic equivalence fingerprints, a constrained proposal adapter boundary, an optional BEAM supervision adapter experiment, a deterministic Rust CLI boundary, and a controlled BEAM-to-Rust CLI process boundary. Live model calls, general planning, persistence, distributed supervision, UI, and production integrations have not started.
 
 ## Project Purpose
 
@@ -72,7 +72,7 @@ The current scenarios are fixed deterministic flows:
 
 The first causal graph artifact export derives an inspectable decision chain from the scheduled-mining event stream. It is an export/proof structure only; replay remains the state reconstruction mechanism.
 
-Run capsules package scenario metadata, state summaries, event summaries, replay verification, and causal artifact output into deterministic proof bundles. They are exported to stdout and are not persisted to files by default.
+Run capsules package scenario metadata, state summaries, event summaries, replay verification, causal artifact output, and deterministic fingerprints into proof bundles. Fingerprints are equivalence aids derived from canonical line exports; they are not cryptographic signatures. Capsules are exported to stdout and are not persisted to files by default.
 
 The `autonomy-cli` crate exposes deterministic scenario execution, artifact export, and run capsule export through a small command-line interface.
 
@@ -83,6 +83,7 @@ The `autonomy-cli` crate exposes deterministic scenario execution, artifact expo
 - Replay from event log and initial state.
 - Deterministic proof artifacts derived from event streams.
 - Deterministic run capsules for compact execution evidence.
+- Deterministic fingerprints for comparing canonical state, event, artifact, and capsule exports.
 - Explicit constraints before worker action.
 - Deterministic proposal validation before kernel lifecycle records are created.
 - Bounded worker authority.
@@ -98,12 +99,13 @@ The `autonomy-cli` crate exposes deterministic scenario execution, artifact expo
 - No graph viewer in the current implementation.
 - No BEAM ownership of kernel state, replay, policy, scheduler, proposal, artifact, or event semantics.
 - No networking, persistence, or interactive operator console in the CLI.
+- No cryptographic signing or tamper-resistance claim for fingerprints.
 - No uncontrolled worker tool execution.
 - No claim that the system is production-ready or generally safe.
 
 ## Repository Status
 
-This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for proposals, objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, deterministic worker failure/recovery scenario, deterministic policy-aware action recording, a minimal scheduler for existing mining/deposit tasks, deterministic causal graph artifact export, deterministic run capsule export, a constrained proposal-adapter scenario, an optional Elixir OTP adapter scaffold, a deterministic Rust CLI for scenario execution and artifact export, and a controlled BEAM-to-Rust CLI boundary. General planners, live LLM calls, persistence, UI, distributed runtimes, and production integrations have not started.
+This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for proposals, objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, deterministic worker failure/recovery scenario, deterministic policy-aware action recording, a minimal scheduler for existing mining/deposit tasks, deterministic causal graph artifact export, deterministic run capsule export with equivalence fingerprints, a constrained proposal-adapter scenario, an optional Elixir OTP adapter scaffold, a deterministic Rust CLI for scenario execution and artifact export, and a controlled BEAM-to-Rust CLI boundary. General planners, live LLM calls, persistence, UI, distributed runtimes, and production integrations have not started.
 
 ## Roadmap Summary
 

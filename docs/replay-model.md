@@ -18,6 +18,8 @@ WP09 adds replay coverage for proposal events. Proposal events are non-mutating 
 
 WP13 adds run capsules. Capsules include replay verification results and derived summaries, but they do not perform state reconstruction and do not replace replay.
 
+WP14 adds deterministic fingerprints derived from canonical line exports. Fingerprints help compare replay evidence but do not perform replay and do not prove authenticity.
+
 ## Replay Goal
 
 The primary replay goal is:
@@ -115,11 +117,22 @@ Run capsules additionally verify:
 
 Run capsules are derived proof bundles. They do not write files by default, include timestamps, or introduce new replay inputs.
 
+Run capsule fingerprints additionally verify:
+
+- State summaries can be compared by stable fingerprint.
+- Event summaries and event streams can be compared by stable fingerprint.
+- Causal artifact exports can be compared by stable fingerprint.
+- Capsule exports can be compared without recursively including the capsule fingerprint line itself.
+
+Fingerprints are equivalence aids only. They are not cryptographic signatures, tamper-resistance checks, or substitutes for replay verification.
+
 ## State Hashing
 
 State hashing may be introduced later to verify deterministic equivalence between live execution and replay. Hashes can provide compact checkpoints for detecting divergence, comparing runs, and validating state transitions.
 
 Hashing is not a substitute for structured events. It is a verification aid that depends on a deterministic state representation.
+
+WP14 fingerprints are a first compact equivalence aid for exported summaries and capsules. They are intentionally not cryptographic hashes and do not provide integrity guarantees.
 
 ## Replay Boundaries
 
