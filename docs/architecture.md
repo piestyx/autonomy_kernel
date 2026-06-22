@@ -1,0 +1,59 @@
+# Architecture
+
+Autonomy Kernel is planned as a layered control substrate. Each layer has a bounded responsibility, and execution authority narrows as work moves from intent toward external action.
+
+```text
+Human Intent
+-> Intent Planner
+-> Constraint Validator
+-> Coordination Kernel
+-> Supervision Layer
+-> Worker Runtime
+-> World / External System
+```
+
+## Human Intent
+
+Human intent is the operator-level request. It describes the desired outcome but does not directly mutate system state or authorize worker actions.
+
+Intent should be recorded, normalized, and linked to later objectives and decisions.
+
+## Intent Planner
+
+The intent planner decomposes human intent into candidate objectives, tasks, or plans. The planner may eventually use a language model, deterministic rules, or another planning mechanism.
+
+Planner output is advisory. It proposes possible work but does not execute actions and does not directly change the authoritative state.
+
+## Constraint Validator
+
+The constraint validator checks proposed objectives, tasks, and actions against schemas, policies, current state, and authority boundaries.
+
+Invalid proposals should be rejected before they reach execution. Rejections should be represented as events with enough context for later inspection.
+
+## Coordination Kernel
+
+The coordination kernel is the deterministic center of the system. It accepts validated inputs, emits decisions, creates tasks, applies state deltas, and records events.
+
+State changes flow through the kernel. Events are the source of truth. Runtime state should be derivable from the initial state plus the accepted event sequence.
+
+## Supervision Layer
+
+The supervision layer observes execution, detects failures, coordinates retries or recovery actions, and maintains worker lifecycle state.
+
+Future supervision layers may use fault-tolerant message-passing runtimes, but V1 does not commit to a specific runtime or language ecosystem.
+
+## Worker Runtime
+
+The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
+
+Workers do not redefine objectives, bypass policy, or directly mutate authoritative state. They request or complete actions, and the kernel decides whether resulting state changes are accepted.
+
+## World / External System
+
+The world or external system is the environment affected by worker action. In V1, this is a deterministic grid-world simulation. Later environments may represent real services, infrastructure, devices, or other distributed systems.
+
+## Separation of Reasoning and Execution
+
+Reasoning is separated from execution by design. LLMs or other planners may propose, but they do not directly execute actions. Workers execute only bounded tasks. The kernel records decisions and state transitions as events.
+
+This separation supports replay, auditability, and failure isolation.
