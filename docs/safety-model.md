@@ -8,6 +8,10 @@ Models may propose plans, tasks, or actions, but they do not directly execute th
 
 This separation reduces the risk that fluent output becomes implicit authority.
 
+WP09 introduces the first local proposal adapter boundary. It accepts only a constrained structured text format, parses it deterministically, validates references against the current world state, and records acceptance or rejection. It does not call a live model, provider, HTTP client, or planner.
+
+A rejected proposal does not mutate state, advance tick, create lifecycle records, emit scheduler output, or request worker actions.
+
 ## Schemas and Policies
 
 Actions should be constrained by schemas and policies. A proposed action that cannot be represented safely, does not match the expected schema, exceeds authority, or violates policy should be rejected before execution.
@@ -17,6 +21,8 @@ Unsafe actions should be unrepresentable where possible and rejected where repre
 WP06 implements the first deterministic action policy gate. The current policy can enforce a minimum battery reserve, disable or allow worker disable/repair actions, and cap mine quantity. Policy checks are pure functions of state, action, and policy.
 
 Policy rejection is recorded as `PolicyRejected` and prevents reducer execution. This is separate from `ActionRejected`, which records a reducer-level state-rule failure after an action was attempted.
+
+Proposal rejection is an earlier boundary. `ProposalRejected` means untrusted proposal input did not become kernel work. Policy gates and reducer checks remain separate downstream boundaries.
 
 ## Bounded Worker Authority
 
@@ -29,6 +35,8 @@ The current implementation can record assignment context on worker action events
 The current implementation also models local worker disablement and repair. Disabled workers cannot perform normal worker actions. Failure injection and recovery are explicit events and replay-compatible, but this is not a distributed supervision system.
 
 The current implementation includes a minimal scheduler that emits next worker actions for existing assignments. Scheduler output is not execution authority. Scheduled actions must still pass through policy gates before reducer execution.
+
+Accepted proposals create objective, decision, task, and assignment records through explicit lifecycle events. They do not directly execute actions and do not bypass scheduler or policy validation.
 
 ## Layered Authority
 
@@ -56,6 +64,8 @@ WP06 records policy rejection as a first-class audit event. A policy-rejected ac
 WP07 records scheduler output as a first-class audit event. Scheduler events are non-mutating facts, and policy gates remain authoritative over scheduled actions.
 
 WP08 derives causal graph artifacts from those audit events. These artifacts support inspection and diagnosis, but they do not make safety decisions, authorize actions, mutate state, or replace replay verification.
+
+WP09 records proposal acceptance and rejection as first-class audit events. Proposal events are replay-compatible audit facts and do not perform state reconstruction.
 
 ## Audit and Diagnosis
 

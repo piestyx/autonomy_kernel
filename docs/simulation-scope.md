@@ -16,6 +16,8 @@ WP07 adds `scheduled-mining`, a deterministic scheduler-driven scenario. It reco
 
 WP08 adds deterministic causal graph artifacts derived from recorded scenario event streams. The scheduled-mining scenario is used to generate the first artifact.
 
+WP09 adds `proposal-adapter`, a deterministic scenario for the local proposal boundary. It records a rejected constrained proposal, records an accepted constrained proposal, converts the accepted proposal into lifecycle records, then executes through the existing scheduler and policy gates.
+
 ## Included in V1
 
 V1 includes:
@@ -37,12 +39,14 @@ V1 includes:
 - Minimal deterministic scheduler for existing mining and deposit assignments.
 - Deterministic scheduled-mining scenario with replay verification.
 - Deterministic causal graph artifact export for recorded event streams.
+- Constrained proposal parsing, validation, acceptance, rejection, and proposal-adapter scenario replay verification.
 
 ## Excluded from V1
 
 V1 excludes:
 
-- LLM planning.
+- Live LLM calls or provider integrations.
+- Automatic natural-language planning.
 - Erlang/Elixir runtime.
 - Distributed supervision.
 - Multi-region clustering.
@@ -55,6 +59,7 @@ V1 excludes:
 - Dynamic hierarchy.
 - General rule engine or dynamic constraint learning.
 - General planner or automatic objective decomposition.
+- Prompt templates, token accounting, provider routing, or HTTP clients.
 - Full pathfinding or route planning.
 - Graph viewer or interactive UI.
 
@@ -77,6 +82,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Worker authority.
 - Battery constraints.
 - Policy gates.
+- Proposal adapter boundary for constrained local proposal input.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.
 - Failure reporting.
