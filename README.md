@@ -4,7 +4,7 @@ Autonomy Kernel is a deterministic control substrate for AI-operated distributed
 
 It allows high-level intent to be decomposed into bounded, traceable, semi-autonomous execution while preserving replayability, auditability, failure isolation, and constraint enforcement.
 
-Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, and a constrained proposal adapter boundary. Live model calls, general planning, persistence, distributed supervision, UI, and integrations have not started.
+Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, a constrained proposal adapter boundary, and an optional BEAM supervision adapter experiment. Live model calls, general planning, persistence, distributed supervision, UI, and production integrations have not started.
 
 ## Project Purpose
 
@@ -22,6 +22,8 @@ Events prove what happened.
 Reasoning and execution are separate concerns. Proposals may originate from a planner, model, operator, or deterministic rule, but state changes must flow through the kernel and be represented by durable events.
 
 The current proposal adapter is local and deterministic. It parses a constrained line-based input format into structured proposal data, validates references against the current world state, and records proposal acceptance or rejection. It does not call an LLM or any external provider.
+
+The optional BEAM adapter is a supervision boundary experiment only. Rust remains the deterministic kernel and owns state, replay, scheduler, policy, reducer, proposal, event, and artifact semantics. The BEAM adapter currently acknowledges deterministic scenario-style requests and demonstrates process supervision; it does not execute Rust.
 
 ## Problem Statement
 
@@ -83,16 +85,17 @@ The first causal graph artifact export derives an inspectable decision chain fro
 ## Non-Goals
 
 - No live LLM or provider integration in the current implementation.
-- No runtime clustering in the current implementation.
+- No runtime clustering or distributed BEAM runtime in the current implementation.
 - No realistic robotics physics in V1.
 - No graphics-heavy user interface in V1.
 - No graph viewer in the current implementation.
+- No BEAM ownership of kernel state, replay, policy, scheduler, or event semantics.
 - No uncontrolled worker tool execution.
 - No claim that the system is production-ready or generally safe.
 
 ## Repository Status
 
-This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for proposals, objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, deterministic worker failure/recovery scenario, deterministic policy-aware action recording, a minimal scheduler for existing mining/deposit tasks, deterministic causal graph artifact export, and a constrained proposal-adapter scenario. General planners, live LLM calls, persistence, UI, distributed runtimes, and integrations have not started.
+This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for proposals, objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, deterministic worker failure/recovery scenario, deterministic policy-aware action recording, a minimal scheduler for existing mining/deposit tasks, deterministic causal graph artifact export, a constrained proposal-adapter scenario, and an optional Elixir OTP adapter scaffold. General planners, live LLM calls, persistence, UI, distributed runtimes, and production integrations have not started.
 
 ## Roadmap Summary
 
@@ -101,4 +104,4 @@ This repository currently contains the initial public documentation, Rust worksp
 3. Expand scheduler coverage for battery constraints and recovery edge cases.
 4. Add persisted event logs and replay inputs when the in-memory model stabilizes.
 5. Add audit views for causal inspection and failure diagnosis.
-6. Add live model or distributed runtime integration only after kernel-side authority boundaries are explicit.
+6. Add live model or cross-runtime execution only after kernel-side authority boundaries are explicit.

@@ -18,6 +18,8 @@ WP08 adds deterministic causal graph artifacts derived from recorded scenario ev
 
 WP09 adds `proposal-adapter`, a deterministic scenario for the local proposal boundary. It records a rejected constrained proposal, records an accepted constrained proposal, converts the accepted proposal into lifecycle records, then executes through the existing scheduler and policy gates.
 
+WP10 adds an optional BEAM supervision adapter experiment. It supervises a scenario-worker process that returns deterministic boundary responses for known scenario names. It does not execute Rust scenarios or change simulation semantics.
+
 ## Included in V1
 
 V1 includes:
@@ -40,6 +42,7 @@ V1 includes:
 - Deterministic scheduled-mining scenario with replay verification.
 - Deterministic causal graph artifact export for recorded event streams.
 - Constrained proposal parsing, validation, acceptance, rejection, and proposal-adapter scenario replay verification.
+- Optional BEAM adapter scaffold for supervision-boundary experimentation.
 
 ## Excluded from V1
 
@@ -47,7 +50,8 @@ V1 excludes:
 
 - Live LLM calls or provider integrations.
 - Automatic natural-language planning.
-- Erlang/Elixir runtime.
+- Production Erlang/Elixir runtime integration.
+- Distributed BEAM clustering.
 - Distributed supervision.
 - Multi-region clustering.
 - Realistic robotics physics.
@@ -62,6 +66,7 @@ V1 excludes:
 - Prompt templates, token accounting, provider routing, or HTTP clients.
 - Full pathfinding or route planning.
 - Graph viewer or interactive UI.
+- Rust execution through BEAM ports, NIFs, FFI, HTTP, or shell commands.
 
 ## Initial Scenario Shape
 
@@ -83,6 +88,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Battery constraints.
 - Policy gates.
 - Proposal adapter boundary for constrained local proposal input.
+- Optional adapter-level BEAM supervision boundary.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.
 - Failure reporting.

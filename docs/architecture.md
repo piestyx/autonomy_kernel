@@ -54,6 +54,10 @@ The supervision layer observes execution, detects failures, coordinates retries 
 
 Future supervision layers may use fault-tolerant message-passing runtimes, but V1 does not commit to a specific runtime or language ecosystem.
 
+WP10 adds an optional BEAM/Elixir adapter experiment under `adapters/beam`. It demonstrates adapter-level OTP supervision for deterministic scenario-style request messages. It does not move kernel logic into BEAM.
+
+Rust remains authoritative for world state, reducer semantics, policy gates, scheduler output, proposal validation, event interpretation, replay, and causal graph artifacts. The BEAM adapter does not execute Rust through ports, NIFs, FFI, HTTP, or shell commands in WP10.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
@@ -93,3 +97,5 @@ WP07 adds scheduler output for existing assignments only. Policy gates remain au
 WP08 adds causal graph artifacts for inspection. It does not add a UI, graph viewer, persistence system, planner, or execution pathway.
 
 WP09 adds a deterministic proposal adapter boundary. It does not add live LLM calls, prompt templates, provider routing, automatic natural-language planning, or automatic task decomposition beyond explicit conversion of accepted structured proposals.
+
+WP10 adds adapter-level supervision only. It does not add distributed BEAM clustering, production orchestration, networking, persistence, or cross-runtime execution.
