@@ -12,6 +12,8 @@ WP05 adds first-class local failure and recovery audit events. `FailureInjected`
 
 WP06 adds deterministic policy events for direct worker actions. `PolicyAccepted` records that an action passed the current action policy before reducer execution. `PolicyRejected` records that the kernel refused to attempt an action because policy blocked it.
 
+WP07 adds scheduler decision events. `SchedulerEmitted` records the scheduler outcome for an existing assignment before policy validation or action execution.
+
 ## Event Properties
 
 Event properties include:
@@ -68,6 +70,16 @@ Policy rejection is distinct from reducer rejection:
 
 `PolicyRejected` does not emit `ActionRequested`, does not mutate world state, and does not advance the world tick.
 
+## Implemented Scheduler Events
+
+Scheduling is recorded using:
+
+- `SchedulerEmitted`, carrying the assignment and scheduler outcome.
+
+Scheduler outcomes may contain an emitted worker action, a complete result, or a blocked reason. Scheduler events are audit facts. They do not mutate world state during replay and do not authorize execution by themselves.
+
+Scheduled actions still pass through policy validation. A scheduler-emitted action can be followed by `PolicyRejected`, in which case no `ActionRequested` event is recorded.
+
 ## Planned Event Categories
 
 The broader event model should eventually cover:
@@ -101,6 +113,8 @@ Replay applies only `ActionApplied` events to world state. Lifecycle events and 
 Failure and recovery lifecycle events are audit facts. Worker status changes occur only through applied `DisableWorker` and `RepairWorker` actions.
 
 Policy events are also audit facts in WP06. Replay verifies their event tick and ordering but does not re-run policy validation yet.
+
+Scheduler events are audit facts in WP07. Replay verifies their event tick and ordering but does not re-run scheduling yet.
 
 ## Causal Inspection
 

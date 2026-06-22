@@ -28,6 +28,8 @@ The current implementation can record assignment context on worker action events
 
 The current implementation also models local worker disablement and repair. Disabled workers cannot perform normal worker actions. Failure injection and recovery are explicit events and replay-compatible, but this is not a distributed supervision system.
 
+The current implementation includes a minimal scheduler that emits next worker actions for existing assignments. Scheduler output is not execution authority. Scheduled actions must still pass through policy gates before reducer execution.
+
 ## Layered Authority
 
 Authority is bounded by layer:
@@ -50,6 +52,8 @@ The system should avoid hidden partial success where possible. If partial progre
 WP05 records injected worker failure as a first-class audit event and applies disablement through the reducer. Recovery is recorded explicitly before a repair action is applied.
 
 WP06 records policy rejection as a first-class audit event. A policy-rejected action leaves state unchanged, does not advance tick, and does not produce an `ActionRequested` event.
+
+WP07 records scheduler output as a first-class audit event. Scheduler events are non-mutating facts, and policy gates remain authoritative over scheduled actions.
 
 ## Audit and Diagnosis
 

@@ -10,6 +10,8 @@ WP05 adds replay coverage for deterministic local failure and recovery. The repl
 
 WP06 adds replay coverage for deterministic policy gates. Policy events are non-mutating audit facts; state reconstruction still occurs through applied worker action events.
 
+WP07 adds replay coverage for scheduler events. Scheduler events are non-mutating audit facts; replay does not re-run scheduling in this work package.
+
 ## Replay Goal
 
 The primary replay goal is:
@@ -40,6 +42,7 @@ This requirement influences event design: any observation or decision that can a
 For the current direct-action model, replay treats events as reconstruction data:
 
 - `ObjectiveAccepted`, `DecisionEmitted`, `TaskCreated`, and `TaskAssigned` verify their event tick and do not mutate world state.
+- `SchedulerEmitted` verifies its event tick and does not mutate world state.
 - `PolicyAccepted` and `PolicyRejected` verify their event tick and do not mutate world state.
 - `ActionRequested` verifies the pre-action tick and does not mutate state.
 - `ActionApplied` reapplies the contained action through the reducer and checks the resulting tick.
@@ -70,6 +73,15 @@ The policy-gate scenario additionally verifies:
 - Replayed state matches the policy-gated final state exactly.
 
 Replay does not re-run policy validation in WP06. Policy events are accepted audit facts, while action events remain the reconstruction mechanism.
+
+The scheduled-mining scenario additionally verifies:
+
+- Scheduler output is recorded before policy validation.
+- Policy-accepted scheduled actions proceed through the normal action event path.
+- Scheduler events do not mutate world state during replay.
+- Replayed state matches the scheduler-driven final state exactly.
+
+Replay does not re-run scheduling in WP07. Scheduler events are accepted audit facts, while action events remain the reconstruction mechanism.
 
 ## State Hashing
 
