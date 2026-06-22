@@ -58,6 +58,8 @@ WP10 adds an optional BEAM/Elixir adapter experiment under `adapters/beam`. It d
 
 Rust remains authoritative for world state, reducer semantics, policy gates, scheduler output, proposal validation, event interpretation, replay, and causal graph artifacts. The BEAM adapter does not execute Rust through ports, NIFs, FFI, HTTP, or shell commands in WP10.
 
+WP11 adds a deterministic Rust CLI boundary through `autonomy-cli`. The CLI exposes known scenario execution and causal artifact export as stable process output. It does not add networking, persistence, an interactive UI, or BEAM-to-Rust invocation.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
@@ -75,8 +77,9 @@ The initial Rust workspace separates shared deterministic primitives from the V1
 - `autonomy-core` contains typed identifiers, event identifiers, objective/decision/task/assignment identifiers, ticks, positions, quantities, and deterministic reducer errors.
 - `autonomy-sim` contains grid-world entities, worker status, direct worker and failure actions, action policy validation, proposal parsing and validation, minimal scheduler logic, objective/task/assignment data contracts, world state, the pure action reducer, and deterministic scenario construction helpers.
 - `autonomy-replay` contains the in-memory append-only event log, proposal and causal lifecycle recording helpers, scheduler decision recording, policy-aware action recording, failure/recovery recording helpers, assigned action recording flow, deterministic replay, replay verification, causal graph artifact export, and scenario runners.
+- `autonomy-cli` contains the deterministic command-line boundary for listing scenarios, running scenarios, and exporting causal artifacts.
 
-Future crates for audit and command-line workflows remain scaffolded but unimplemented.
+Future audit workflows remain scaffolded but unimplemented.
 
 ## Separation of Reasoning and Execution
 
@@ -99,3 +102,5 @@ WP08 adds causal graph artifacts for inspection. It does not add a UI, graph vie
 WP09 adds a deterministic proposal adapter boundary. It does not add live LLM calls, prompt templates, provider routing, automatic natural-language planning, or automatic task decomposition beyond explicit conversion of accepted structured proposals.
 
 WP10 adds adapter-level supervision only. It does not add distributed BEAM clustering, production orchestration, networking, persistence, or cross-runtime execution.
+
+WP11 adds CLI process output only. External adapters may call this CLI in future work, but no adapter invocation path is implemented in WP11.

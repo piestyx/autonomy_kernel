@@ -20,6 +20,8 @@ WP09 adds `proposal-adapter`, a deterministic scenario for the local proposal bo
 
 WP10 adds an optional BEAM supervision adapter experiment. It supervises a scenario-worker process that returns deterministic boundary responses for known scenario names. It does not execute Rust scenarios or change simulation semantics.
 
+WP11 adds `autonomy-cli`, a deterministic Rust command-line boundary for listing scenarios, running known scenarios, and exporting causal artifacts. It uses existing scenario and artifact APIs and does not change simulation semantics.
+
 ## Included in V1
 
 V1 includes:
@@ -43,6 +45,7 @@ V1 includes:
 - Deterministic causal graph artifact export for recorded event streams.
 - Constrained proposal parsing, validation, acceptance, rejection, and proposal-adapter scenario replay verification.
 - Optional BEAM adapter scaffold for supervision-boundary experimentation.
+- Deterministic Rust CLI boundary for scenario execution and causal artifact export.
 
 ## Excluded from V1
 
@@ -67,6 +70,7 @@ V1 excludes:
 - Full pathfinding or route planning.
 - Graph viewer or interactive UI.
 - Rust execution through BEAM ports, NIFs, FFI, HTTP, or shell commands.
+- CLI networking, persistence, interactive UI, or dynamic scenario loading.
 
 ## Initial Scenario Shape
 
@@ -89,6 +93,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Policy gates.
 - Proposal adapter boundary for constrained local proposal input.
 - Optional adapter-level BEAM supervision boundary.
+- Deterministic CLI output for known scenario runs and artifacts.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.
 - Failure reporting.
