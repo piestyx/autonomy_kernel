@@ -8,6 +8,8 @@ WP01 introduces the first deterministic Rust world-state skeleton for this envir
 
 WP04 adds the first deterministic scenario, `mining-bootstrap`. It uses fixed IDs, fixed positions, fixed quantities, and a fixed worker action sequence to prove end-to-end traceability through objective, decision, task, assignment, action events, state transition, and replay.
 
+WP05 adds `worker-failure`, a deterministic local failure and recovery scenario. It injects a worker failure, records a rejected action while disabled, records repair, resumes work, and verifies replay of the full event stream.
+
 ## Included in V1
 
 V1 includes:
@@ -24,6 +26,7 @@ V1 includes:
 - Basic task assignment.
 - Initial objective: maintain stockpile.
 - Deterministic mining bootstrap scenario with replay verification.
+- Deterministic worker failure and local recovery scenario with replay verification.
 
 ## Excluded from V1
 
@@ -31,6 +34,7 @@ V1 excludes:
 
 - LLM planning.
 - Erlang/Elixir runtime.
+- Distributed supervision.
 - Multi-region clustering.
 - Realistic robotics physics.
 - Combat.
