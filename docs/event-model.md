@@ -4,25 +4,36 @@ Autonomy Kernel is planned around an append-only event model. Events describe ac
 
 Events should be deterministic, structured, and sufficient for causal inspection.
 
+WP02 introduces the first implemented event layer for direct worker actions. It is intentionally in-memory and limited to the existing reducer. Objective, task, decision, persistence, and causal parent models remain future work.
+
 ## Event Properties
 
-Planned event properties include:
+Event properties include:
 
 - Stable event identifier.
-- Run identifier.
-- Sequence number or deterministic ordering key.
+- Deterministic ordering key.
 - Event category.
-- Timestamp or logical tick.
-- Causal parent references where applicable.
-- Actor or layer responsible for emission.
+- Logical tick.
 - Structured payload.
+- Causal parent references where applicable in later work.
+- Actor or layer responsible for emission in later work.
 - State hash or transition hash where applicable in later work.
 
-The exact schema is intentionally deferred until implementation starts.
+The first implemented envelope contains an `EventId`, a `Tick`, and an event kind. Event IDs start at `EventId(1)` in an `EventLog` and increase deterministically as events are appended.
+
+## Implemented Action Events
+
+WP02 records direct worker action execution using:
+
+- `ActionRequested`, recorded at the pre-action tick.
+- `ActionApplied`, recorded at the post-action tick after the reducer succeeds.
+- `ActionRejected`, recorded at the unchanged pre-action tick after the reducer rejects the action.
+
+Rejected actions are still events. They are part of the audit history because a failed attempt can explain why state did not change.
 
 ## Planned Event Categories
 
-The initial event model should cover:
+The broader event model should eventually cover:
 
 - Objective accepted.
 - Proposal validated or rejected.
@@ -47,6 +58,8 @@ This preserves the audit trail and avoids ambiguity about what the system knew a
 Given the same initial state and the same accepted event sequence, the kernel should derive the same state. Event interpretation should avoid hidden dependencies on wall-clock timing, nondeterministic ordering, or external mutable state.
 
 Where external systems are involved in later work, their observations should be captured as explicit events before they influence kernel state.
+
+In WP02, replay applies only `ActionApplied` events to state. `ActionRequested` records intent to attempt an action and does not mutate state. `ActionRejected` verifies that the action would still be rejected and also does not mutate state.
 
 ## Causal Inspection
 
