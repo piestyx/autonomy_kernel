@@ -4,7 +4,7 @@ Autonomy Kernel is a deterministic control substrate for AI-operated distributed
 
 It allows high-level intent to be decomposed into bounded, traceable, semi-autonomous execution while preserving replayability, auditability, failure isolation, and constraint enforcement.
 
-Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, and deterministic local failure/recovery scenario. Scheduling, planning, persistence, distributed supervision, and integrations have not started.
+Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, and deterministic action policy gates. Scheduling, planning, persistence, distributed supervision, and integrations have not started.
 
 ## Project Purpose
 
@@ -56,7 +56,11 @@ The first proving environment is a deterministic grid-world simulation. It exist
 
 The initial objective is to maintain a resource stockpile using a small set of worker roles and explicit constraints. The simulation is a proving environment, not the product.
 
-The first scenario is `mining-bootstrap`, a fixed deterministic flow that records objective, decision, task, assignment, worker action, event, state change, and replay linkage.
+The current scenarios are fixed deterministic flows:
+
+- `mining-bootstrap` records objective, decision, task, assignment, worker action, event, state change, and replay linkage.
+- `worker-failure` records local worker failure, rejected disabled-worker action, explicit repair, resumed work, and replay linkage.
+- `policy-gate` records policy rejection before reducer execution, corrected bounded action execution, and replay linkage.
 
 ## Design Goals
 
@@ -79,11 +83,11 @@ The first scenario is `mining-bootstrap`, a fixed deterministic flow that record
 
 ## Repository Status
 
-This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, and deterministic worker failure/recovery scenario. Schedulers, planners, persistence, distributed runtimes, and integrations have not started.
+This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, deterministic worker failure/recovery scenario, and deterministic policy-aware action recording. Schedulers, planners, persistence, distributed runtimes, and integrations have not started.
 
 ## Roadmap Summary
 
-1. Add explicit constraint validation around objective, task, assignment, and action records.
+1. Extend constraint validation from direct worker actions toward objectives, tasks, and assignments.
 2. Add deterministic task assignment rules for miner and hauler workers.
 3. Expand scenario coverage for battery constraints and recovery edge cases.
 4. Add persisted event logs and replay inputs when the in-memory model stabilizes.

@@ -10,6 +10,8 @@ WP04 uses these records in the mining bootstrap scenario to show a complete dete
 
 WP05 adds first-class local failure and recovery audit events. `FailureInjected` records deterministic failure injection. `RecoveryEmitted` records explicit recovery before the repair action is applied through the normal action event path.
 
+WP06 adds deterministic policy events for direct worker actions. `PolicyAccepted` records that an action passed the current action policy before reducer execution. `PolicyRejected` records that the kernel refused to attempt an action because policy blocked it.
+
 ## Event Properties
 
 Event properties include:
@@ -52,6 +54,20 @@ In the mining bootstrap scenario, assigned action events carry `AssignmentId(1)`
 
 In the worker-failure scenario, disabling and repairing a worker are recorded as worker actions. An attempted action while the worker is disabled is recorded as `ActionRequested` followed by `ActionRejected`.
 
+## Implemented Policy Events
+
+Policy validation is recorded using:
+
+- `PolicyAccepted`, recorded at the pre-action tick before `ActionRequested`.
+- `PolicyRejected`, recorded at the unchanged pre-action tick when policy blocks the action.
+
+Policy rejection is distinct from reducer rejection:
+
+- `PolicyRejected` means the kernel refused to attempt execution.
+- `ActionRejected` means the reducer was invoked and state rules rejected the action.
+
+`PolicyRejected` does not emit `ActionRequested`, does not mutate world state, and does not advance the world tick.
+
 ## Planned Event Categories
 
 The broader event model should eventually cover:
@@ -83,6 +99,8 @@ Where external systems are involved in later work, their observations should be 
 Replay applies only `ActionApplied` events to world state. Lifecycle events and `ActionRequested` records do not mutate state. `ActionRejected` verifies that the action would still be rejected and also does not mutate state.
 
 Failure and recovery lifecycle events are audit facts. Worker status changes occur only through applied `DisableWorker` and `RepairWorker` actions.
+
+Policy events are also audit facts in WP06. Replay verifies their event tick and ordering but does not re-run policy validation yet.
 
 ## Causal Inspection
 

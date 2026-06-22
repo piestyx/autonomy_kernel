@@ -8,6 +8,8 @@ WP04 adds a deterministic mining bootstrap scenario that verifies replay of a fu
 
 WP05 adds replay coverage for deterministic local failure and recovery. The replay path reconstructs worker disablement, rejected disabled-worker action, explicit repair, resumed work, and final objective satisfaction from the event stream.
 
+WP06 adds replay coverage for deterministic policy gates. Policy events are non-mutating audit facts; state reconstruction still occurs through applied worker action events.
+
 ## Replay Goal
 
 The primary replay goal is:
@@ -38,6 +40,7 @@ This requirement influences event design: any observation or decision that can a
 For the current direct-action model, replay treats events as reconstruction data:
 
 - `ObjectiveAccepted`, `DecisionEmitted`, `TaskCreated`, and `TaskAssigned` verify their event tick and do not mutate world state.
+- `PolicyAccepted` and `PolicyRejected` verify their event tick and do not mutate world state.
 - `ActionRequested` verifies the pre-action tick and does not mutate state.
 - `ActionApplied` reapplies the contained action through the reducer and checks the resulting tick.
 - `ActionRejected` verifies that the contained action still fails and leaves state unchanged.
@@ -58,6 +61,15 @@ The worker-failure scenario additionally verifies:
 - Disabled-worker actions are rejected deterministically.
 - Repair is explicit and replayable.
 - Replayed state matches the recovered final state exactly.
+
+The policy-gate scenario additionally verifies:
+
+- Policy rejection happens before reducer execution.
+- Policy rejection does not emit `ActionRequested`.
+- Corrected policy-accepted actions proceed through the normal action event path.
+- Replayed state matches the policy-gated final state exactly.
+
+Replay does not re-run policy validation in WP06. Policy events are accepted audit facts, while action events remain the reconstruction mechanism.
 
 ## State Hashing
 

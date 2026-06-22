@@ -10,6 +10,8 @@ WP04 adds the first deterministic scenario, `mining-bootstrap`. It uses fixed ID
 
 WP05 adds `worker-failure`, a deterministic local failure and recovery scenario. It injects a worker failure, records a rejected action while disabled, records repair, resumes work, and verifies replay of the full event stream.
 
+WP06 adds `policy-gate`, a deterministic policy validation scenario. It records an oversized mine action as `PolicyRejected`, then records corrected bounded actions through the normal policy-accepted action path and verifies replay of the full event stream.
+
 ## Included in V1
 
 V1 includes:
@@ -27,6 +29,7 @@ V1 includes:
 - Initial objective: maintain stockpile.
 - Deterministic mining bootstrap scenario with replay verification.
 - Deterministic worker failure and local recovery scenario with replay verification.
+- Deterministic policy-gated action scenario with replay verification.
 
 ## Excluded from V1
 
@@ -43,6 +46,7 @@ V1 excludes:
 - Slime mould topology.
 - Advanced routing.
 - Dynamic hierarchy.
+- General rule engine or dynamic constraint learning.
 
 ## Initial Scenario Shape
 
@@ -62,6 +66,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Task assignment.
 - Worker authority.
 - Battery constraints.
+- Policy gates.
 - Failure reporting.
 - Replay.
 - Causal inspection.
