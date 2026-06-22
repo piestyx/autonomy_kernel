@@ -40,6 +40,8 @@ State changes flow through the kernel. Events are the source of truth. Runtime s
 
 WP07 adds a minimal deterministic scheduler inside the current grid-world boundary. It selects the next worker action for existing tasks and assignments. It does not create objectives, decisions, tasks, or assignments.
 
+WP08 adds deterministic causal graph artifact extraction from recorded event streams. These artifacts do not mutate state and are not part of execution.
+
 ## Supervision Layer
 
 The supervision layer observes execution, detects failures, coordinates retries or recovery actions, and maintains worker lifecycle state.
@@ -62,7 +64,7 @@ The initial Rust workspace separates shared deterministic primitives from the V1
 
 - `autonomy-core` contains typed identifiers, event identifiers, objective/decision/task/assignment identifiers, ticks, positions, quantities, and deterministic reducer errors.
 - `autonomy-sim` contains grid-world entities, worker status, direct worker and failure actions, action policy validation, minimal scheduler logic, objective/task/assignment data contracts, world state, the pure action reducer, and deterministic scenario construction helpers.
-- `autonomy-replay` contains the in-memory append-only event log, causal lifecycle recording helpers, scheduler decision recording, policy-aware action recording, failure/recovery recording helpers, assigned action recording flow, deterministic replay, replay verification, and scenario runners.
+- `autonomy-replay` contains the in-memory append-only event log, causal lifecycle recording helpers, scheduler decision recording, policy-aware action recording, failure/recovery recording helpers, assigned action recording flow, deterministic replay, replay verification, causal graph artifact export, and scenario runners.
 
 Future crates for audit and command-line workflows remain scaffolded but unimplemented.
 
@@ -81,3 +83,5 @@ WP05 adds deterministic local worker failure and repair semantics. This is not d
 WP06 adds deterministic action policy gates. Policy rejection happens before reducer execution and is distinct from reducer rejection. Scheduling, planning, and automatic replanning remain unimplemented.
 
 WP07 adds scheduler output for existing assignments only. Policy gates remain authoritative over scheduled actions. This is not a general planner or autonomous reasoning layer.
+
+WP08 adds causal graph artifacts for inspection. It does not add a UI, graph viewer, persistence system, planner, or execution pathway.

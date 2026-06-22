@@ -55,6 +55,8 @@ WP06 records policy rejection as a first-class audit event. A policy-rejected ac
 
 WP07 records scheduler output as a first-class audit event. Scheduler events are non-mutating facts, and policy gates remain authoritative over scheduled actions.
 
+WP08 derives causal graph artifacts from those audit events. These artifacts support inspection and diagnosis, but they do not make safety decisions, authorize actions, mutate state, or replace replay verification.
+
 ## Audit and Diagnosis
 
 Audit and replay support diagnosis by preserving the causal chain from objective to decision to action to state change. This makes it possible to inspect whether a failure resulted from planning, validation, coordination, worker execution, environmental state, or recovery logic.

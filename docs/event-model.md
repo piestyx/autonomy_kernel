@@ -14,6 +14,8 @@ WP06 adds deterministic policy events for direct worker actions. `PolicyAccepted
 
 WP07 adds scheduler decision events. `SchedulerEmitted` records the scheduler outcome for an existing assignment before policy validation or action execution.
 
+WP08 derives causal graph artifacts from the event stream. The artifact layer does not introduce new execution events; it reads existing events and emits deterministic export text.
+
 ## Event Properties
 
 Event properties include:
@@ -121,3 +123,5 @@ Scheduler events are audit facts in WP07. Replay verifies their event tick and o
 Events should make it possible to answer why a state transition occurred. A task assignment should be traceable to a task, a decision, a validated proposal, and an accepted objective.
 
 This causal chain is a core part of the audit model and should be preserved across replay and failure analysis.
+
+WP08 provides the first deterministic extraction of this chain into graph nodes and edges. Graph artifacts are derived views over the event stream. They do not mutate state, authorize execution, or replace replay.

@@ -12,6 +12,8 @@ WP06 adds replay coverage for deterministic policy gates. Policy events are non-
 
 WP07 adds replay coverage for scheduler events. Scheduler events are non-mutating audit facts; replay does not re-run scheduling in this work package.
 
+WP08 adds causal graph artifacts that include replay verification metadata when verification has been performed. The graph artifact is derived from events and does not perform state reconstruction.
+
 ## Replay Goal
 
 The primary replay goal is:
@@ -82,6 +84,14 @@ The scheduled-mining scenario additionally verifies:
 - Replayed state matches the scheduler-driven final state exactly.
 
 Replay does not re-run scheduling in WP07. Scheduler events are accepted audit facts, while action events remain the reconstruction mechanism.
+
+The causal graph artifact additionally verifies:
+
+- Event streams can be transformed into deterministic inspectable proof artifacts.
+- Replay verification metadata can be included in exported evidence.
+- Graph extraction does not mutate world state.
+
+Replay remains the only state reconstruction mechanism in WP08. Graph artifacts are exports over the event stream, not replay inputs and not execution mechanisms.
 
 ## State Hashing
 
