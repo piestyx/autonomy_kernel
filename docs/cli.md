@@ -2,13 +2,13 @@
 
 WP11 adds a minimal deterministic Rust command-line boundary for known Autonomy Kernel scenarios.
 
-The CLI is an external process interface over existing Rust scenario and artifact APIs. It does not change kernel semantics and does not introduce networking, persistence, UI, live model calls, or BEAM invocation.
+The CLI is an external process interface over existing Rust scenario and artifact APIs. It does not change kernel semantics and does not introduce networking, persistence, UI, or live model calls.
 
 ## Purpose
 
-The CLI provides stable commands that external supervisors can invoke in later work. It gives a narrow way to run known deterministic scenarios and export causal artifacts while keeping replay, policy, scheduler, proposal, reducer, and event authority inside Rust.
+The CLI provides stable commands that external supervisors can invoke. It gives a narrow way to run known deterministic scenarios and export causal artifacts while keeping replay, policy, scheduler, proposal, reducer, and event authority inside Rust.
 
-WP11 does not make the optional BEAM adapter call the CLI. It only creates the Rust process boundary that such adapters may use later.
+WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
 ## Commands
 
@@ -98,7 +98,7 @@ The CLI does not:
 - Persist event logs or artifacts.
 - Provide an interactive UI.
 - Call live LLM providers.
-- Invoke or modify the BEAM adapter.
+- Transfer kernel authority to the BEAM adapter.
 - Implement planning or new scenario semantics.
 
 The CLI is intentionally small. It is a process boundary over existing deterministic Rust APIs, not a general operator console.

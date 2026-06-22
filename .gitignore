@@ -13,3 +13,5 @@ artifacts/runs/*
 adapters/beam/_build/
 adapters/beam/deps/
 adapters/beam/*.ez
+!adapters/beam/lib/
+!adapters/beam/lib/**

@@ -18,9 +18,11 @@ WP08 adds deterministic causal graph artifacts derived from recorded scenario ev
 
 WP09 adds `proposal-adapter`, a deterministic scenario for the local proposal boundary. It records a rejected constrained proposal, records an accepted constrained proposal, converts the accepted proposal into lifecycle records, then executes through the existing scheduler and policy gates.
 
-WP10 adds an optional BEAM supervision adapter experiment. It supervises a scenario-worker process that returns deterministic boundary responses for known scenario names. It does not execute Rust scenarios or change simulation semantics.
+WP10 adds an optional BEAM supervision adapter experiment. It supervises a scenario-worker process at the adapter boundary and does not change simulation semantics.
 
 WP11 adds `autonomy-cli`, a deterministic Rust command-line boundary for listing scenarios, running known scenarios, and exporting causal artifacts. It uses existing scenario and artifact APIs and does not change simulation semantics.
+
+WP12 connects the optional BEAM adapter to `autonomy-cli` through an allowlisted process boundary. Rust remains authoritative for scenario execution, replay, policy, scheduler, proposal, and artifact semantics.
 
 ## Included in V1
 
@@ -46,6 +48,7 @@ V1 includes:
 - Constrained proposal parsing, validation, acceptance, rejection, and proposal-adapter scenario replay verification.
 - Optional BEAM adapter scaffold for supervision-boundary experimentation.
 - Deterministic Rust CLI boundary for scenario execution and causal artifact export.
+- Controlled BEAM-to-Rust CLI invocation for allowlisted scenario and artifact requests.
 
 ## Excluded from V1
 
@@ -69,7 +72,7 @@ V1 excludes:
 - Prompt templates, token accounting, provider routing, or HTTP clients.
 - Full pathfinding or route planning.
 - Graph viewer or interactive UI.
-- Rust execution through BEAM ports, NIFs, FFI, HTTP, or shell commands.
+- Rust execution through BEAM ports, NIFs, FFI, HTTP, networking, or shell strings.
 - CLI networking, persistence, interactive UI, or dynamic scenario loading.
 
 ## Initial Scenario Shape
@@ -94,6 +97,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Proposal adapter boundary for constrained local proposal input.
 - Optional adapter-level BEAM supervision boundary.
 - Deterministic CLI output for known scenario runs and artifacts.
+- Allowlisted BEAM-to-Rust CLI process invocation.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.
 - Failure reporting.

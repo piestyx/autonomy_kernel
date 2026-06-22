@@ -69,10 +69,12 @@ WP09 records proposal acceptance and rejection as first-class audit events. Prop
 
 WP10 adds an optional BEAM supervision adapter experiment. It demonstrates process restart behavior at the adapter boundary but does not own kernel state, policy decisions, scheduler decisions, replay, event semantics, or execution. Rust remains the deterministic authority.
 
+WP12 allows the optional BEAM adapter to invoke the Rust CLI through a controlled process boundary. Unsupported inputs are rejected before invocation, commands are built from fixed argument lists, and Rust remains authoritative for state, policy, scheduler, proposal, replay, and artifact semantics.
+
 ## Audit and Diagnosis
 
 Audit and replay support diagnosis by preserving the causal chain from objective to decision to action to state change. This makes it possible to inspect whether a failure resulted from planning, validation, coordination, worker execution, environmental state, or recovery logic.
 
 The safety model depends on durable evidence, deterministic interpretation, and explicit boundaries rather than trust in any single component.
 
-The BEAM adapter is not a production supervision system in WP10. It does not add clustering, networking, persistence, FFI, ports, or distributed runtime semantics.
+The BEAM adapter is not a production supervision system. It does not add clustering, networking, persistence, FFI, NIFs, ports, or distributed runtime semantics.
