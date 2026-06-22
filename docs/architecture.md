@@ -56,9 +56,9 @@ The world or external system is the environment affected by worker action. In V1
 
 The initial Rust workspace separates shared deterministic primitives from the V1 proving environment:
 
-- `autonomy-core` contains typed identifiers, event identifiers, ticks, positions, quantities, and deterministic reducer errors.
-- `autonomy-sim` contains grid-world entities, direct worker actions, world state, and the pure action reducer.
-- `autonomy-replay` contains the first in-memory append-only event log, direct action recording flow, deterministic replay, and replay verification.
+- `autonomy-core` contains typed identifiers, event identifiers, objective/decision/task/assignment identifiers, ticks, positions, quantities, and deterministic reducer errors.
+- `autonomy-sim` contains grid-world entities, direct worker actions, objective/task/assignment data contracts, world state, and the pure action reducer.
+- `autonomy-replay` contains the in-memory append-only event log, causal lifecycle recording helpers, assigned action recording flow, deterministic replay, and replay verification.
 
 Future crates for audit and command-line workflows remain scaffolded but unimplemented.
 
@@ -67,3 +67,5 @@ Future crates for audit and command-line workflows remain scaffolded but unimple
 Reasoning is separated from execution by design. LLMs or other planners may propose, but they do not directly execute actions. Workers execute only bounded tasks. The kernel records decisions and state transitions as events.
 
 This separation supports replay, auditability, and failure isolation.
+
+WP03 provides data contracts for objective, decision, task, and assignment lineage. It does not implement scheduling or planning. Direct action execution remains available for low-level reducer and replay tests.
