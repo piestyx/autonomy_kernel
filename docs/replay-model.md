@@ -16,6 +16,8 @@ WP08 adds causal graph artifacts that include replay verification metadata when 
 
 WP09 adds replay coverage for proposal events. Proposal events are non-mutating audit facts; replay does not re-run proposal parsing or validation in this work package.
 
+WP13 adds run capsules. Capsules include replay verification results and derived summaries, but they do not perform state reconstruction and do not replace replay.
+
 ## Replay Goal
 
 The primary replay goal is:
@@ -104,6 +106,14 @@ The proposal-adapter scenario additionally verifies:
 - Replayed state matches the proposal-driven final state exactly.
 
 Replay does not re-run proposal parsing or validation in WP09. Proposal events are accepted audit facts, while action events remain the reconstruction mechanism.
+
+Run capsules additionally verify:
+
+- Scenario execution evidence can be packaged without mutating world state.
+- Replay verification can be included alongside state summaries and event summaries.
+- Causal artifact output can be embedded as deterministic evidence.
+
+Run capsules are derived proof bundles. They do not write files by default, include timestamps, or introduce new replay inputs.
 
 ## State Hashing
 

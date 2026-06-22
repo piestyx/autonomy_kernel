@@ -1,10 +1,12 @@
 # Decision Chain Artifacts
 
-WP08 introduces deterministic causal graph artifacts for recorded event streams. WP09 extends those artifacts with proposal accepted and rejected paths.
+WP08 introduces deterministic causal graph artifacts for recorded event streams. WP09 extends those artifacts with proposal accepted and rejected paths. WP13 embeds causal artifact exports inside deterministic run capsules.
 
 A causal graph artifact is an inspectable export derived from the event log. It turns recorded facts into nodes and edges that show how a proposal or objective led to decisions, tasks, assignments, scheduler output, policy outcomes, worker actions, state transitions, rejections, and replay verification.
 
 The artifact is proof-oriented. It is not an execution mechanism, planner, scheduler, graph database, UI, or visualization layer.
+
+Run capsules build on this artifact by packaging it with scenario metadata, state summaries, event summaries, replay verification, and execution notes. The capsule is also proof-oriented and does not execute work.
 
 ## Relationship to the Event Log
 
@@ -96,6 +98,8 @@ WP08 provides two deterministic string exports:
 - A line-based machine-readable format for tooling.
 
 Both formats use stable ordering, deterministic node IDs, and no wall-clock timestamps, random IDs, machine-specific paths, or filesystem writes by default.
+
+WP13 run capsules include the line-based causal artifact export as one section of the capsule. Capsule exports keep the same deterministic constraints and are emitted to stdout by the CLI.
 
 ## Current Limitations
 

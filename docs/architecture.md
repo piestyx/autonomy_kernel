@@ -62,6 +62,8 @@ WP11 adds a deterministic Rust CLI boundary through `autonomy-cli`. The CLI expo
 
 WP12 connects the optional BEAM adapter to the Rust CLI through a controlled external process boundary. The adapter allowlists scenario names and artifact formats, invokes `cargo run -p autonomy-cli -- ...` with argument-list process calls, and parses deterministic CLI output. It does not own state, replay, scheduler, policy, proposal, artifact, or event semantics.
 
+WP13 adds deterministic run capsules. A capsule is a derived proof bundle over a known scenario run: state summaries, event summaries, replay verification, causal artifact output, and execution notes. Capsules do not mutate state and are not execution mechanisms.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
@@ -106,3 +108,5 @@ WP09 adds a deterministic proposal adapter boundary. It does not add live LLM ca
 WP10 adds adapter-level supervision only. It does not add distributed BEAM clustering, production orchestration, networking, persistence, or cross-runtime execution.
 
 WP11 adds CLI process output only. WP12 allows the optional BEAM adapter to call that CLI through an allowlisted process boundary, but it does not add distributed BEAM clustering, NIFs, FFI, networking, persistence, or production orchestration.
+
+WP13 adds stdout capsule exports only. It does not add database persistence, file-backed capsule writing by default, timestamps, state hashing, or cryptographic proofs.

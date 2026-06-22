@@ -3,9 +3,10 @@ use std::fmt;
 
 use autonomy_core::Tick;
 use autonomy_replay::{
-    build_causal_artifact, export_artifact_lines, export_artifact_text, run_mining_bootstrap,
-    run_policy_gate, run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery,
-    ScenarioError, ScenarioRun,
+    build_causal_artifact, export_artifact_lines, export_artifact_text, export_run_capsule_lines,
+    export_run_capsule_text, run_capsule_for_scenario, run_mining_bootstrap, run_policy_gate,
+    run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery, ScenarioError,
+    ScenarioRun,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
@@ -16,6 +17,7 @@ pub const EXIT_INVALID_USAGE: i32 = 1;
 pub const EXIT_UNSUPPORTED_SCENARIO: i32 = 2;
 pub const EXIT_SCENARIO_FAILED: i32 = 3;
 pub const EXIT_ARTIFACT_FAILED: i32 = 4;
+pub const EXIT_CAPSULE_FAILED: i32 = 5;
 
 const SUPPORTED_SCENARIOS: &[&str] = &[
     "mining-bootstrap",
@@ -89,6 +91,7 @@ pub enum CliError {
     UnsupportedArtifactFormat(String),
     ScenarioFailed { scenario: String, reason: String },
     ArtifactExportFailed { scenario: String, reason: String },
+    CapsuleExportFailed { scenario: String, reason: String },
 }
 
 impl CliError {
@@ -100,6 +103,7 @@ impl CliError {
             Self::UnsupportedArtifactFormat(_) | Self::ArtifactExportFailed { .. } => {
                 EXIT_ARTIFACT_FAILED
             }
+            Self::CapsuleExportFailed { .. } => EXIT_CAPSULE_FAILED,
         }
     }
 }
@@ -119,6 +123,12 @@ impl fmt::Display for CliError {
                 write!(
                     f,
                     "artifact export for scenario '{scenario}' failed: {reason}"
+                )
+            }
+            Self::CapsuleExportFailed { scenario, reason } => {
+                write!(
+                    f,
+                    "capsule export for scenario '{scenario}' failed: {reason}"
                 )
             }
         }
@@ -144,9 +154,13 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
             let output = export_cli_artifact(name, format)?;
             Ok(render_artifact_export(&output))
         }
+        ["export-capsule", name, format] => {
+            let format = ArtifactFormat::parse(format)?;
+            export_cli_capsule(name, format)
+        }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, run-scenario <scenario-name>, or export-artifact <scenario-name> <format>",
+            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, or export-capsule <scenario-name> <format>",
         )),
     }
 }
@@ -172,6 +186,21 @@ pub fn export_cli_artifact(name: &str, format: ArtifactFormat) -> Result<String,
     Ok(match format {
         ArtifactFormat::Text => export_artifact_text(&artifact),
         ArtifactFormat::Lines => export_artifact_lines(&artifact),
+    })
+}
+
+pub fn export_cli_capsule(name: &str, format: ArtifactFormat) -> Result<String, CliError> {
+    let scenario = CliScenario::parse(name)?;
+    let capsule = run_capsule_for_scenario(scenario.name()).map_err(|error| {
+        CliError::CapsuleExportFailed {
+            scenario: scenario.name().to_string(),
+            reason: error.to_string(),
+        }
+    })?;
+
+    Ok(match format {
+        ArtifactFormat::Text => export_run_capsule_text(&capsule),
+        ArtifactFormat::Lines => export_run_capsule_lines(&capsule),
     })
 }
 
@@ -203,9 +232,9 @@ fn summary_from_run(scenario: CliScenario, run: &ScenarioRun) -> CliScenarioSumm
 #[cfg(test)]
 mod tests {
     use super::{
-        export_cli_artifact, list_scenarios, run_cli, run_cli_scenario, ArtifactFormat, CliError,
-        CliScenario, EXIT_ARTIFACT_FAILED, EXIT_INVALID_USAGE, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
-        EXIT_UNSUPPORTED_SCENARIO,
+        export_cli_artifact, export_cli_capsule, list_scenarios, run_cli, run_cli_scenario,
+        ArtifactFormat, CliError, CliScenario, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
+        EXIT_INVALID_USAGE, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
     };
 
     #[test]
@@ -375,9 +404,57 @@ mod tests {
     }
 
     #[test]
+    fn export_capsule_scheduled_mining_lines_is_deterministic() {
+        let first = export_cli_capsule("scheduled-mining", ArtifactFormat::Lines)
+            .expect("capsule should export");
+        let second = export_cli_capsule("scheduled-mining", ArtifactFormat::Lines)
+            .expect("capsule should export");
+
+        assert_eq!(first, second);
+        assert!(first.contains("capsule|scenario|scheduled-mining\n"));
+        assert!(first.contains("capsule|replay_verified|true\n"));
+        assert!(first.contains("causal_artifact_begin\n"));
+    }
+
+    #[test]
+    fn export_capsule_proposal_adapter_text_is_deterministic() {
+        let first = export_cli_capsule("proposal-adapter", ArtifactFormat::Text)
+            .expect("capsule should export");
+        let second = export_cli_capsule("proposal-adapter", ArtifactFormat::Text)
+            .expect("capsule should export");
+
+        assert_eq!(first, second);
+        assert!(first.contains("# Run Capsule"));
+        assert!(first.contains("scenario: proposal-adapter"));
+        assert!(first.contains("proposal_rejected_count: 1"));
+    }
+
+    #[test]
+    fn run_cli_export_capsule_output_is_stable() {
+        let output = run_cli(["export-capsule", "scheduled-mining", "lines"])
+            .expect("capsule should export");
+
+        assert!(output.starts_with("capsule|scenario|scheduled-mining\n"));
+        assert!(output.contains("events|event_count|14\n"));
+        assert!(output.contains("artifact|scenario|scheduled-mining\n"));
+    }
+
+    #[test]
     fn unsupported_artifact_format_fails_with_stable_error() {
         assert_eq!(
             ArtifactFormat::parse("json"),
+            Err(CliError::UnsupportedArtifactFormat("json".to_string()))
+        );
+    }
+
+    #[test]
+    fn unsupported_capsule_inputs_fail_deterministically() {
+        assert_eq!(
+            export_cli_capsule("unknown", ArtifactFormat::Lines),
+            Err(CliError::UnsupportedScenario("unknown".to_string()))
+        );
+        assert_eq!(
+            run_cli(["export-capsule", "scheduled-mining", "json"]),
             Err(CliError::UnsupportedArtifactFormat("json".to_string()))
         );
     }
@@ -409,6 +486,17 @@ mod tests {
     }
 
     #[test]
+    fn capsule_output_does_not_include_absolute_paths_or_timestamps() {
+        let output =
+            run_cli(["export-capsule", "proposal-adapter", "text"]).expect("capsule should export");
+
+        assert!(!output.contains("/home/"));
+        assert!(!output.contains("Projects/piestyx"));
+        assert!(!output.contains("2026-"));
+        assert!(!output.contains("UTC"));
+    }
+
+    #[test]
     fn exit_codes_are_stable() {
         assert_eq!(EXIT_SUCCESS, 0);
         assert_eq!(
@@ -434,6 +522,14 @@ mod tests {
             }
             .exit_code(),
             EXIT_ARTIFACT_FAILED
+        );
+        assert_eq!(
+            CliError::CapsuleExportFailed {
+                scenario: "s".to_string(),
+                reason: "r".to_string(),
+            }
+            .exit_code(),
+            EXIT_CAPSULE_FAILED
         );
     }
 }

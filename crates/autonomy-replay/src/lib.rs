@@ -2,6 +2,7 @@ pub mod artifact;
 pub mod causal_graph;
 pub mod event_log;
 pub mod replay;
+pub mod run_capsule;
 pub mod scenario;
 pub mod verification;
 
@@ -22,6 +23,10 @@ pub use event_log::{
     EventLog, ExecutionError, ScheduledExecutionError,
 };
 pub use replay::{replay_events, ReplayError};
+pub use run_capsule::{
+    build_run_capsule, export_run_capsule_lines, export_run_capsule_text, run_capsule_for_scenario,
+    summarize_events, summarize_state, EventSummary, RunCapsule, RunCapsuleStatus, StateSummary,
+};
 pub use scenario::{
     mining_bootstrap_stockpile_quantity, run_mining_bootstrap, run_policy_gate,
     run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery,
