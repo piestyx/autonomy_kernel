@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rust:
+    name: Rust quality gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check Rust formatting
+        run: cargo fmt --check
+
+      - name: Run Rust tests
+        run: cargo test
+
+      - name: Run Rust clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Check diff whitespace
+        run: git diff --check
+
+      - name: Run CLI smoke checks
+        run: |
+          cargo run -p autonomy-cli -- list-scenarios
+          cargo run -p autonomy-cli -- run-scenario scheduled-mining
+          cargo run -p autonomy-cli -- verify-scenario scheduled-mining
+          cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+          cargo run -p autonomy-cli -- operator-report scheduled-mining lines
+          cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
+
+  beam:
+    name: BEAM adapter quality gate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up Elixir and OTP
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.17"
+          otp-version: "27"
+
+      - name: Check Elixir formatting
+        working-directory: adapters/beam
+        run: mix format --check-formatted
+
+      - name: Run Elixir tests
+        working-directory: adapters/beam
+        run: mix test
+
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Check diff whitespace
+        run: git diff --check
+
+      - name: Check banned private project references
+        run: |
+          if grep -R "pie[Bb]ot\|Pie[Bb]ot" . \
+            --exclude-dir=.git \
+            --exclude-dir=target \
+            --exclude-dir=_build \
+            --exclude-dir=deps; then
+            echo "Banned private project reference found"
+            exit 1
+          fi

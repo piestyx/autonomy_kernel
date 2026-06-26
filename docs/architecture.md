@@ -80,6 +80,11 @@ capsules, verification reports, state and event summaries, capsule fingerprints,
 boundary events into concise markdown or line-based output. They are reporting artifacts only and
 do not mutate state, append events, persist files by default, or change execution semantics.
 
+WP18 adds a GitHub Actions CI quality gate. The workflow checks Rust formatting, Rust tests,
+clippy with warnings denied, deterministic CLI smoke commands, BEAM adapter formatting and tests,
+diff whitespace, and banned private project-name references. It is project hygiene only and does
+not add release automation, deployment, persistence, networking, or execution semantics.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
@@ -131,3 +136,6 @@ WP14 adds dependency-free FNV-1a fingerprints over canonical text. It does not a
 
 WP17 adds operator report exports for human review. It does not add a UI, dashboard, persistence
 system, networking, live model calls, or new execution behavior.
+
+WP18 adds CI checks for existing Rust, CLI, BEAM, and repository hygiene paths. It does not add
+deployment, publishing, Docker, coverage services, runtime networking, or new kernel behavior.
