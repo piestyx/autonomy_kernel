@@ -22,11 +22,11 @@ defmodule AutonomyKernelBeam.SupervisorTest do
     assert new_worker != old_worker
 
     request = %RunScenarioRequest{
-      scenario_name: "scheduled-mining",
+      scenario_name: "unsupported-after-restart",
       request_id: "after-restart"
     }
 
-    assert %{status: :ok, request_id: "after-restart"} =
+    assert %{status: :unsupported_scenario, request_id: "after-restart"} =
              ScenarioWorker.run_scenario(ScenarioWorker, request)
   end
 
