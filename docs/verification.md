@@ -100,3 +100,5 @@ The verifier is intentionally conservative:
 - Boundary validation relies on deterministic event ordering, not hidden runtime state.
 - Policy re-evaluation is limited to what the recorded evidence makes observable.
 - It is designed for known deterministic scenarios, not arbitrary imported event logs.
+- It supports V1 release review, but it is not a cryptographic audit or production safety
+  certification mechanism.

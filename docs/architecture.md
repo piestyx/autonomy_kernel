@@ -1,141 +1,159 @@
 # Architecture
 
-Autonomy Kernel is planned as a layered control substrate. Each layer has a bounded responsibility, and execution authority narrows as work moves from intent toward external action.
+Autonomy Kernel is a deterministic control-substrate prototype. Each layer has a
+bounded responsibility, and execution authority narrows as work moves from
+proposal toward state change.
 
 ```text
-Human Intent
--> Intent Planner
--> Constraint Validator
--> Coordination Kernel
--> Supervision Layer
--> Worker Runtime
--> World / External System
+Proposal Text
+    |
+    v
+Proposal Adapter
+    |
+    v
+Objective / Decision / Task / Assignment
+    |
+    v
+Scheduler
+    |
+    v
+Policy Gate
+    |
+    v
+Reducer / World State
+    |
+    v
+Event Log
+    |
+    +--> Replay Verification
+    +--> Causal Artifact
+    +--> Run Capsule
+    +--> Fingerprints
+    +--> Verification Report
+    +--> Operator Report
+
+Optional:
+BEAM Adapter -> Rust CLI -> Kernel Scenarios / Evidence Artifacts
 ```
 
-## Human Intent
+## Authority Model
 
-Human intent is the operator-level request. It describes the desired outcome but does not directly mutate system state or authorize worker actions.
+Rust owns deterministic kernel semantics:
 
-Intent should be recorded, normalized, and linked to later objectives and decisions.
+- proposal parsing and validation;
+- objective, decision, task, and assignment lifecycle records;
+- scheduler output for existing assignments;
+- policy validation;
+- reducer and world-state transition rules;
+- event recording;
+- replay;
+- causal artifacts, run capsules, fingerprints, verification reports, scenario
+  manifests, and operator reports.
 
-## Intent Planner
+The BEAM adapter supervises adapter-level processes only. It invokes the Rust CLI
+for allowlisted requests and does not own state, policy, scheduler, proposal,
+replay, artifact, capsule, verification, or report semantics.
 
-The intent planner decomposes human intent into candidate objectives, tasks, or plans. The planner may eventually use a language model, deterministic rules, or another planning mechanism.
+The CLI is the current external process boundary. It produces deterministic
+stdout for known scenarios and evidence exports. It is not a network service,
+interactive UI, persistence system, or release mechanism.
 
-Planner output is advisory. It proposes possible work but does not execute actions and does not directly change the authoritative state.
+## Proposal Boundary
 
-WP09 adds only the local adapter boundary for LLM-style proposals. It parses a constrained line-based proposal format into structured data and validates it before kernel lifecycle records are created. It does not call a model, provider, network service, or planner.
+The proposal adapter accepts a constrained line-based format. It parses proposal
+text deterministically, validates references against the current world state, and
+records proposal acceptance or rejection.
 
-## Constraint Validator
+Rejected proposals do not mutate state, advance ticks, create lifecycle records,
+emit scheduler output, or request worker actions.
 
-The constraint validator checks proposed objectives, tasks, and actions against schemas, policies, current state, and authority boundaries.
+Accepted proposals become kernel lifecycle records only through explicit
+objective, decision, task, and assignment events. They do not execute actions
+directly.
 
-Invalid proposals should be rejected before they reach execution. Rejections should be represented as events with enough context for later inspection.
+## Scheduler and Policy Boundary
 
-WP09 proposal rejection is distinct from policy rejection and reducer rejection. `ProposalRejected` means untrusted proposal input did not become kernel work. `PolicyRejected` means a worker action was refused before reducer execution. `ActionRejected` means the reducer attempted the action and state rules rejected it.
+The scheduler is minimal and grid-world-specific. It selects next worker actions
+for existing mining and deposit assignments. It does not create objectives,
+decisions, tasks, or assignments.
 
-WP06 implements the first narrow action policy gate for the grid-world worker model. It validates direct worker actions before reducer execution and records policy acceptance or rejection as structured events. This is not yet a general constraint engine.
+Scheduler output is an audit fact, not execution authority. Scheduled actions
+must still pass through policy gates before reducer execution.
 
-## Coordination Kernel
+Policy rejection is distinct from reducer rejection:
 
-The coordination kernel is the deterministic center of the system. It accepts validated inputs, emits decisions, creates tasks, applies state deltas, and records events.
+- `PolicyRejected`: the kernel refused to attempt reducer execution.
+- `ActionRejected`: reducer execution was attempted and state rules rejected it.
 
-State changes flow through the kernel. Events are the source of truth. Runtime state should be derivable from the initial state plus the accepted event sequence.
+## Reducer and Event Log
 
-WP07 adds a minimal deterministic scheduler inside the current grid-world boundary. It selects the next worker action for existing tasks and assignments. It does not create objectives, decisions, tasks, or assignments.
+World-state changes happen through reducer semantics. Successful actions advance
+state deterministically and produce applied-action events. Failed reducer actions
+leave state unchanged and are recorded as rejections.
 
-WP08 adds deterministic causal graph artifact extraction from recorded event streams. These artifacts do not mutate state and are not part of execution.
+Events are the authoritative evidence stream for reconstructing scenario
+execution. Replay remains the state reconstruction mechanism.
 
-Accepted WP09 proposals create objective, decision, task, and assignment records only through explicit lifecycle events. They do not directly execute actions. Scheduler and policy gates remain downstream authority boundaries.
+## Evidence Layer
 
-## Supervision Layer
+The evidence layer derives inspection artifacts from scenario runs and event
+streams:
 
-The supervision layer observes execution, detects failures, coordinates retries or recovery actions, and maintains worker lifecycle state.
+- replay verification checks final state reconstruction;
+- causal artifacts expose a compact causal graph;
+- run capsules package state summaries, event summaries, replay verification,
+  causal artifact output, notes, and fingerprints;
+- fingerprints compare canonical deterministic exports and are not
+  cryptographic guarantees;
+- verification reports check internal consistency of known scenario evidence;
+- scenario manifests record expected outcomes and supported commands;
+- operator reports summarize scenario evidence for human review.
 
-Future supervision layers may use fault-tolerant message-passing runtimes, but V1 does not commit to a specific runtime or language ecosystem.
+These outputs are derived evidence. They do not mutate state, append events, or
+authorize execution.
 
-WP10 adds an optional BEAM/Elixir adapter experiment under `adapters/beam`. It demonstrates adapter-level OTP supervision for deterministic scenario-style request messages. It does not move kernel logic into BEAM.
+## Optional BEAM Adapter
 
-Rust remains authoritative for world state, reducer semantics, policy gates, scheduler output, proposal validation, event interpretation, replay, and causal graph artifacts. The BEAM adapter does not execute Rust through ports, NIFs, FFI, or HTTP.
+The optional BEAM adapter lives under `adapters/beam`. It demonstrates OTP
+supervision at the adapter boundary and can invoke the Rust CLI through
+allowlisted `System.cmd/3` argument-list calls.
 
-WP11 adds a deterministic Rust CLI boundary through `autonomy-cli`. The CLI exposes known scenario execution and causal artifact export as stable process output. It does not add networking, persistence, an interactive UI, or BEAM-to-Rust invocation.
+The adapter does not use shell strings, NIFs, Rustler, FFI, HTTP, networking, or
+distributed BEAM clustering. It does not duplicate Rust reducer, scheduler,
+policy, proposal, replay, or artifact logic.
 
-WP12 connects the optional BEAM adapter to the Rust CLI through a controlled external process boundary. The adapter allowlists scenario names and artifact formats, invokes `cargo run -p autonomy-cli -- ...` with argument-list process calls, and parses deterministic CLI output. It does not own state, replay, scheduler, policy, proposal, artifact, or event semantics.
+## Crate Layout
 
-WP13 adds deterministic run capsules. A capsule is a derived proof bundle over a known scenario run: state summaries, event summaries, replay verification, causal artifact output, and execution notes. Capsules do not mutate state and are not execution mechanisms.
+- `autonomy-core`: typed identifiers, ticks, positions, quantities, errors, and
+  deterministic fingerprints.
+- `autonomy-sim`: grid-world entities, worker status, reducer, policies,
+  proposals, objectives, tasks, assignments, scheduler, and scenario
+  construction helpers.
+- `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
+  capsules, verification, manifests, operator reports, and scenario runners.
+- `autonomy-cli`: deterministic process boundary for known scenario execution and
+  evidence export.
 
-WP14 adds deterministic fingerprints for state summaries, event summaries, event streams, causal artifacts, and run capsules. Fingerprints are computed from canonical line exports and are equivalence aids only, not cryptographic integrity guarantees.
+## CI Quality Gate
 
-WP15 adds deterministic evidence verification in the replay/proof layer. Verification reuses the
-existing scenario, replay, artifact, capsule, and fingerprint APIs to check evidence consistency.
-It does not mutate state, append events, or change scheduler, policy, proposal, reducer, or
-replay semantics.
+The GitHub Actions workflow checks Rust formatting, Rust tests, clippy with
+warnings denied, representative CLI smoke commands, BEAM formatting and tests,
+diff whitespace, and banned private project-name references.
 
-WP16 adds deterministic scenario registry manifests. The registry records known scenario metadata,
-expected outcomes, expected capsule fingerprints, supported commands, and acceptance criteria. It
-is metadata for validation and reporting, not a new execution layer.
+CI is project hygiene only. It does not deploy, publish, upload coverage, create
+tags, or change runtime behavior.
 
-WP17 adds deterministic operator reports. Reports summarize existing scenario manifests, run
-capsules, verification reports, state and event summaries, capsule fingerprints, and notable
-boundary events into concise markdown or line-based output. They are reporting artifacts only and
-do not mutate state, append events, persist files by default, or change execution semantics.
+## Current Limits
 
-WP18 adds a GitHub Actions CI quality gate. The workflow checks Rust formatting, Rust tests,
-clippy with warnings denied, deterministic CLI smoke commands, BEAM adapter formatting and tests,
-diff whitespace, and banned private project-name references. It is project hygiene only and does
-not add release automation, deployment, persistence, networking, or execution semantics.
+V1 is intentionally narrow:
 
-## Worker Runtime
-
-The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
-
-Workers do not redefine objectives, bypass policy, or directly mutate authoritative state. They request or complete actions, and the kernel decides whether resulting state changes are accepted.
-
-## World / External System
-
-The world or external system is the environment affected by worker action. In V1, this is a deterministic grid-world simulation. Later environments may represent real services, infrastructure, devices, or other distributed systems.
-
-## Initial Crate Split
-
-The initial Rust workspace separates shared deterministic primitives from the V1 proving environment:
-
-- `autonomy-core` contains typed identifiers, event identifiers, objective/decision/task/assignment identifiers, ticks, positions, quantities, and deterministic reducer errors.
-- `autonomy-sim` contains grid-world entities, worker status, direct worker and failure actions, action policy validation, proposal parsing and validation, minimal scheduler logic, objective/task/assignment data contracts, world state, the pure action reducer, and deterministic scenario construction helpers.
-- `autonomy-replay` contains the in-memory append-only event log, proposal and causal lifecycle recording helpers, scheduler decision recording, policy-aware action recording, failure/recovery recording helpers, assigned action recording flow, deterministic replay, replay verification, causal graph artifact export, and scenario runners.
-- `autonomy-cli` contains the deterministic command-line boundary for listing scenarios, running scenarios, and exporting causal artifacts.
-
-Future audit workflows remain scaffolded but unimplemented.
-
-## Separation of Reasoning and Execution
-
-Reasoning is separated from execution by design. LLMs or other planners may propose, but they do not directly execute actions. Workers execute only bounded tasks. The kernel records decisions and state transitions as events.
-
-This separation supports replay, auditability, and failure isolation.
-
-WP03 provides data contracts for objective, decision, task, and assignment lineage. It does not implement scheduling or planning. Direct action execution remains available for low-level reducer and replay tests.
-
-WP04 adds a fixed mining bootstrap scenario that proves end-to-end traceability through the current kernel. It uses explicit IDs, fixed positions, fixed quantities, and a fixed action sequence rather than a scheduler or planner.
-
-WP05 adds deterministic local worker failure and repair semantics. This is not distributed supervision and does not introduce BEAM/Erlang/Elixir integration.
-
-WP06 adds deterministic action policy gates. Policy rejection happens before reducer execution and is distinct from reducer rejection. Scheduling, planning, and automatic replanning remain unimplemented.
-
-WP07 adds scheduler output for existing assignments only. Policy gates remain authoritative over scheduled actions. This is not a general planner or autonomous reasoning layer.
-
-WP08 adds causal graph artifacts for inspection. It does not add a UI, graph viewer, persistence system, planner, or execution pathway.
-
-WP09 adds a deterministic proposal adapter boundary. It does not add live LLM calls, prompt templates, provider routing, automatic natural-language planning, or automatic task decomposition beyond explicit conversion of accepted structured proposals.
-
-WP10 adds adapter-level supervision only. It does not add distributed BEAM clustering, production orchestration, networking, persistence, or cross-runtime execution.
-
-WP11 adds CLI process output only. WP12 allows the optional BEAM adapter to call that CLI through an allowlisted process boundary, but it does not add distributed BEAM clustering, NIFs, FFI, networking, persistence, or production orchestration.
-
-WP13 adds stdout capsule exports only. It does not add database persistence, file-backed capsule writing by default, timestamps, state hashing, or cryptographic proofs.
-
-WP14 adds dependency-free FNV-1a fingerprints over canonical text. It does not add cryptographic signing, tamper resistance, persistence, networking, or replay semantic changes.
-
-WP17 adds operator report exports for human review. It does not add a UI, dashboard, persistence
-system, networking, live model calls, or new execution behavior.
-
-WP18 adds CI checks for existing Rust, CLI, BEAM, and repository hygiene paths. It does not add
-deployment, publishing, Docker, coverage services, runtime networking, or new kernel behavior.
+- toy deterministic grid-world only;
+- no real robot control;
+- no networking or HTTP;
+- no persistence system;
+- no live LLM/provider calls;
+- no production distributed runtime;
+- no graph viewer or dashboard;
+- no cryptographic signing or tamper-proof audit;
+- no broad natural-language planning;
+- no general scheduler, planner, or constraint engine.

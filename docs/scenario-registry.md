@@ -106,3 +106,6 @@ Generate a report from a registered scenario:
 ```bash
 cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 ```
+
+For V1 tag preparation, the registry provides expected event counts, final ticks, replay results,
+objective satisfaction flags, and capsule fingerprints used by manifest validation.

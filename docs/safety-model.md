@@ -29,6 +29,10 @@ fingerprints. This verification layer is non-mutating and checks internal consis
 evidence. It is an audit hardening step, not a security guarantee and not a substitute for the
 existing authority boundaries.
 
+V1 documentation treats fingerprints and verification reports as deterministic equivalence and
+consistency checks only. They are not cryptographic signatures, tamper-proof audit records, or
+real-world safety certification.
+
 ## Bounded Worker Authority
 
 Workers execute assigned tasks within bounded authority. They cannot redefine objectives, grant themselves additional permissions, bypass validation, or directly mutate authoritative state.
@@ -83,3 +87,7 @@ Audit and replay support diagnosis by preserving the causal chain from objective
 The safety model depends on durable evidence, deterministic interpretation, and explicit boundaries rather than trust in any single component.
 
 The BEAM adapter is not a production supervision system. It does not add clustering, networking, persistence, FFI, NIFs, ports, or distributed runtime semantics.
+
+The V1 candidate remains a toy grid-world proving environment. It does not operate real robots,
+does not call live LLM providers, does not provide networking or persistence, and does not claim
+production readiness.

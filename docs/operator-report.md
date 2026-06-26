@@ -99,3 +99,6 @@ Reports currently support the known deterministic scenarios:
 
 The markdown format is deliberately concise. More detailed event or graph inspection should use
 `export-capsule`, `export-artifact`, and `verify-scenario`.
+
+Operator reports are suitable for V1 candidate review and demos, but they are not persisted by
+default and are not a dashboard or operational control surface.

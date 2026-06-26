@@ -1,134 +1,218 @@
 # Autonomy Kernel
 
-Autonomy Kernel is a deterministic control substrate for AI-operated distributed systems.
+Autonomy Kernel is a deterministic control-substrate prototype for AI-operated
+distributed systems.
 
-It allows high-level intent to be decomposed into bounded, traceable, semi-autonomous execution while preserving replayability, auditability, failure isolation, and constraint enforcement.
+It demonstrates how high-level intent can be decomposed into bounded,
+traceable, semi-autonomous execution while preserving replayability,
+auditability, failure isolation, and constraint enforcement.
 
-Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, deterministic run capsules, deterministic equivalence fingerprints, a constrained proposal adapter boundary, an optional BEAM supervision adapter experiment, a deterministic Rust CLI boundary, a controlled BEAM-to-Rust CLI process boundary, deterministic evidence verification, deterministic scenario registry manifests, deterministic operator reports, and a GitHub Actions CI quality gate. Live model calls, general planning, persistence, distributed supervision, UI, and production integrations have not started.
+## What This Is
 
-## Project Purpose
+Autonomy Kernel V1 demonstrates the deterministic evidence spine for bounded
+semi-autonomous execution:
 
-Autonomy Kernel is intended to provide a controlled execution substrate between high-level intent and distributed worker action. Its purpose is to make semi-autonomous operation inspectable, replayable, and constrained by explicit state transitions rather than implicit model output.
+- proposals are parsed and validated before they become kernel work;
+- objectives, decisions, tasks, assignments, scheduler outputs, policy decisions,
+  actions, failures, recoveries, and rejections are recorded as events;
+- world state changes flow through reducer semantics;
+- replay reconstructs final state from the initial state plus the event stream;
+- derived artifacts make recorded execution inspectable.
 
-The project is not an agent framework, robotics stack, or simulation game. It is a planned infrastructure layer for coordinating bounded work under deterministic control.
+The current implementation is a prototype over a deterministic grid-world
+simulation. It is not a production robotics system, a general agent framework, a
+distributed runtime, or a live LLM integration.
 
 ## Core Principle
 
-LLMs may propose.  
-The kernel decides.  
-Workers execute.  
-Events prove what happened.
-
-Reasoning and execution are separate concerns. Proposals may originate from a planner, model, operator, or deterministic rule, but state changes must flow through the kernel and be represented by durable events.
-
-The current proposal adapter is local and deterministic. It parses a constrained line-based input format into structured proposal data, validates references against the current world state, and records proposal acceptance or rejection. It does not call an LLM or any external provider.
-
-The optional BEAM adapter is a supervision boundary experiment only. Rust remains the deterministic kernel and owns state, replay, scheduler, policy, reducer, proposal, event, and artifact semantics. The BEAM adapter can invoke the Rust CLI for allowlisted scenario and artifact requests through a controlled external process boundary; it does not use NIFs, FFI, HTTP, networking, or shell strings.
-
-The Rust CLI provides deterministic commands for listing known scenarios, running known scenarios, exporting causal artifacts, and exporting run capsules. It is the external execution interface used by the optional BEAM adapter boundary.
-
-## Problem Statement
-
-Distributed autonomous systems need more than high-level goals and tool access. They need mechanisms that make execution bounded, observable, and recoverable when plans fail or constraints are violated.
-
-Autonomy Kernel is designed around the premise that any system with semi-autonomous workers should be able to answer:
-
-- What objective was accepted?
-- Which constraints were applied?
-- Why was a decision emitted?
-- Which worker was authorized to act?
-- What changed in system state?
-- Can the outcome be replayed from recorded events?
-
-## Architecture Summary
-
-The planned architecture separates intent, validation, coordination, supervision, worker execution, and external state:
-
 ```text
-Human Intent
--> Intent Planner
--> Constraint Validator
--> Coordination Kernel
--> Supervision Layer
--> Worker Runtime
--> World / External System
+LLMs may propose.
+The kernel decides.
+Workers execute.
+Events prove what happened.
 ```
 
-The coordination kernel is planned as the deterministic center of the system. Events are the source of truth. Workers receive bounded tasks and report structured outcomes. Constraint validation and supervision limit what may be attempted and how failures are handled.
+Reasoning and execution are separate concerns. A model, operator, deterministic
+rule, or future planner may propose work, but state changes must flow through the
+kernel and be represented by events.
 
-## First Proving Environment
+## V1 Capabilities
 
-The first proving environment is a deterministic grid-world simulation. It exists to test kernel behavior, event design, replay, task assignment, worker failure handling, and constraint enforcement in a controlled setting.
+The repository currently includes:
 
-The initial objective is to maintain a resource stockpile using a small set of worker roles and explicit constraints. The simulation is a proving environment, not the product.
+- deterministic Rust primitives for IDs, ticks, positions, quantities, errors,
+  and fingerprints;
+- a deterministic grid-world state model and pure reducer;
+- in-memory append-only event logs and replay verification;
+- causal lineage for objectives, decisions, tasks, assignments, and assigned
+  worker actions;
+- deterministic local worker failure and recovery semantics;
+- policy-gated worker action execution;
+- a constrained local proposal adapter boundary with no live model calls;
+- a minimal deterministic scheduler for existing mining and deposit assignments;
+- deterministic causal graph artifacts;
+- deterministic run capsules with equivalence fingerprints;
+- non-mutating evidence verification reports;
+- deterministic scenario registry manifests;
+- deterministic operator reports;
+- a Rust CLI boundary for scenario execution and evidence export;
+- an optional BEAM adapter that supervises and invokes the Rust CLI through an
+  allowlisted process boundary;
+- a GitHub Actions CI workflow intended to check Rust, BEAM, CLI smoke commands,
+  and repository hygiene on push and pull request.
 
-The current scenarios are fixed deterministic flows:
+## Supported Scenarios
 
-- `mining-bootstrap` records objective, decision, task, assignment, worker action, event, state change, and replay linkage.
-- `worker-failure` records local worker failure, rejected disabled-worker action, explicit repair, resumed work, and replay linkage.
-- `policy-gate` records policy rejection before reducer execution, corrected bounded action execution, and replay linkage.
-- `scheduled-mining` records scheduler output for existing tasks and assignments, policy-gated execution, and replay linkage.
-- `proposal-adapter` records rejected and accepted constrained proposal inputs, converts the accepted proposal into kernel lifecycle records, then executes through scheduler and policy gates.
+The known deterministic scenarios are:
 
-The first causal graph artifact export derives an inspectable decision chain from the scheduled-mining event stream. It is an export/proof structure only; replay remains the state reconstruction mechanism.
+- `mining-bootstrap`: records objective, decision, task, assignment, worker
+  action, event, state change, and replay linkage.
+- `worker-failure`: records local worker failure, rejected disabled-worker
+  action, explicit repair, resumed work, and replay linkage.
+- `policy-gate`: records policy rejection before reducer execution, then records
+  corrected bounded action execution and replay linkage.
+- `scheduled-mining`: records scheduler output for existing tasks and
+  assignments, policy-gated execution, and replay linkage.
+- `proposal-adapter`: records rejected and accepted constrained proposal input,
+  converts the accepted proposal into lifecycle records, then executes through
+  scheduler and policy gates.
 
-Run capsules package scenario metadata, state summaries, event summaries, replay verification, causal artifact output, and deterministic fingerprints into proof bundles. Fingerprints are equivalence aids derived from canonical line exports; they are not cryptographic signatures. Capsules are exported to stdout and are not persisted to files by default.
+## Quick Start
 
-The current verifier is a non-mutating audit layer over known scenario evidence. It checks replay agreement, event structure, lineage references, scheduler/policy/proposal boundaries, causal artifact metadata, run capsule summaries, and run capsule fingerprints.
+From the repository root:
 
-The scenario registry is a deterministic metadata layer for known scenarios. It records supported scenario names, purpose, category, CLI commands, expected outcomes, expected capsule fingerprints, and acceptance criteria.
+```bash
+cargo fmt --check
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+```
 
-Operator reports are concise markdown or line-based summaries derived from existing scenario manifests, run capsules, verification reports, state summaries, event summaries, and notable boundary events. They are reporting artifacts only and do not change execution semantics.
+Run BEAM adapter checks if Elixir tooling is available:
 
-The repository includes a GitHub Actions CI workflow intended to check Rust formatting, Rust tests, clippy, CLI smoke commands, BEAM formatting, BEAM tests, diff whitespace, and banned private project-name references on push and pull request.
+```bash
+cd adapters/beam
+mix format --check-formatted
+mix test
+```
 
-The `autonomy-cli` crate exposes deterministic scenario execution, artifact export, and run capsule export through a small command-line interface.
-It also exposes deterministic scenario evidence verification and scenario manifest inspection for known scenarios.
+## CLI Examples
 
-## Design Goals
+List scenarios:
 
-- Deterministic execution for comparable runs.
-- Append-only event history suitable for causal inspection.
-- Replay from event log and initial state.
-- Deterministic proof artifacts derived from event streams.
-- Deterministic run capsules for compact execution evidence.
-- Deterministic fingerprints for comparing canonical state, event, artifact, and capsule exports.
-- Deterministic verification reports for checking scenario evidence consistency.
-- Deterministic scenario manifests for CI, operator reports, and release review.
-- Deterministic operator reports for human inspection and demos.
-- CI quality gates for Rust, BEAM, CLI smoke checks, and repository hygiene.
-- Explicit constraints before worker action.
-- Deterministic proposal validation before kernel lifecycle records are created.
-- Bounded worker authority.
-- Failure isolation and recoverable task state.
-- Clear separation between proposal, decision, execution, and evidence.
+```bash
+cargo run -p autonomy-cli -- list-scenarios
+```
 
-## Non-Goals
+Run a known scenario:
 
-- No live LLM or provider integration in the current implementation.
-- No runtime clustering or distributed BEAM runtime in the current implementation.
-- No realistic robotics physics in V1.
-- No graphics-heavy user interface in V1.
-- No graph viewer in the current implementation.
-- No BEAM ownership of kernel state, replay, policy, scheduler, proposal, artifact, or event semantics.
-- No networking, persistence, or interactive operator console in the CLI.
-- No cryptographic signing or tamper-resistance claim for fingerprints.
-- No claim that verification is cryptographic tamper-proofing or signing.
-- No claim that scenario manifests are execution logic or external scenario loading.
-- No claim that operator reports are a UI, dashboard, or execution mechanism.
-- No claim that local validation proves remote GitHub Actions has passed.
-- No uncontrolled worker tool execution.
-- No claim that the system is production-ready or generally safe.
+```bash
+cargo run -p autonomy-cli -- run-scenario scheduled-mining
+```
 
-## Repository Status
+Export evidence:
 
-This repository currently contains the initial public documentation, Rust workspace, deterministic core primitives, minimal grid-world state/reducer types, the first in-memory event sourcing and replay layer, causal event records for proposals, objectives, decisions, tasks, assignments, assigned worker actions, deterministic mining bootstrap scenario, deterministic worker failure/recovery scenario, deterministic policy-aware action recording, a minimal scheduler for existing mining/deposit tasks, deterministic causal graph artifact export, deterministic run capsule export with equivalence fingerprints, deterministic evidence verification, deterministic scenario registry manifests, deterministic operator reports, a constrained proposal-adapter scenario, an optional Elixir OTP adapter scaffold, a deterministic Rust CLI for scenario execution and artifact export, a controlled BEAM-to-Rust CLI boundary, and a GitHub Actions CI quality gate. General planners, live LLM calls, persistence, UI, distributed runtimes, and production integrations have not started.
+```bash
+cargo run -p autonomy-cli -- export-artifact scheduled-mining text
+cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
+cargo run -p autonomy-cli -- verify-scenario scheduled-mining
+cargo run -p autonomy-cli -- show-scenario scheduled-mining
+cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
+```
 
-## Roadmap Summary
+Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
+demos.
 
-1. Extend proposal and constraint validation from the current grid-world shape toward richer objective and task schemas.
-2. Add deterministic task assignment rules for miner and hauler workers.
-3. Expand scheduler coverage for battery constraints and recovery edge cases.
-4. Add persisted event logs and replay inputs when the in-memory model stabilizes.
-5. Add audit views for causal inspection and failure diagnosis.
-6. Add live model or cross-runtime execution only after kernel-side authority boundaries are explicit.
+## Evidence Artifacts
+
+Autonomy Kernel V1 provides several derived evidence formats:
+
+- **Causal artifacts**: compact graph exports derived from event streams.
+- **Run capsules**: deterministic proof bundles containing scenario metadata,
+  state summaries, event summaries, replay verification, causal artifact output,
+  notes, and fingerprints.
+- **Fingerprints**: dependency-free FNV-1a fingerprints over canonical line
+  exports. They are deterministic equivalence aids, not cryptographic
+  signatures.
+- **Verification reports**: non-mutating checks over replay results, event
+  structure, lifecycle references, boundary structure, artifacts, capsules, and
+  fingerprints.
+- **Operator reports**: concise markdown or line-based summaries for human
+  inspection, demos, and release review.
+
+Artifacts and reports are exported to stdout by default. The current repository
+does not implement a persistence system.
+
+## Optional BEAM Adapter
+
+The optional BEAM adapter under `adapters/beam` is a supervision-boundary
+experiment. It can supervise a scenario worker and invoke the Rust CLI for
+allowlisted scenario and artifact requests using argument-list process calls.
+
+Rust remains authoritative for world state, reducer semantics, policy gates,
+scheduler output, proposal validation, replay, event semantics, artifacts,
+capsules, verification, and reports.
+
+The BEAM adapter does not use NIFs, Rustler, FFI, HTTP, networking, shell
+strings, or distributed BEAM clustering.
+
+## CI Quality Gate
+
+The repository includes `.github/workflows/ci.yml`, intended to run on push and
+pull request. It checks:
+
+- Rust formatting, tests, and clippy with warnings denied;
+- deterministic CLI smoke commands;
+- Elixir formatting and BEAM adapter tests;
+- diff whitespace;
+- banned private project-name references.
+
+The workflow is a quality gate only. It does not publish packages, deploy
+services, upload coverage, create tags, or release artifacts. A remote CI pass is
+not claimed until GitHub Actions has actually run.
+
+## Claims and Limitations
+
+V1 deliberately does not claim:
+
+- production readiness;
+- real robot operation;
+- real distributed control;
+- live LLM or provider integration;
+- broad natural-language understanding;
+- a general planner or scheduler;
+- networking, persistence, UI, dashboard, or interactive operator console;
+- production BEAM supervision or distributed BEAM runtime;
+- cryptographic proof, signing, tamper resistance, or security certification.
+
+Current limitations:
+
+- the world model is a toy deterministic grid-world;
+- the scheduler is minimal and domain-specific;
+- proposal parsing is strict structured text, not natural-language planning;
+- policy validation is limited to current direct worker actions;
+- event logs and capsules are in-memory/stdout workflows unless future work adds
+  persistence;
+- fingerprints are equivalence aids only.
+
+## Repository Layout
+
+```text
+crates/
+  autonomy-core/      shared deterministic primitives
+  autonomy-sim/       grid-world state, reducer, policies, proposals, scheduler
+  autonomy-replay/    event logs, replay, artifacts, capsules, verification
+  autonomy-cli/       deterministic CLI boundary
+adapters/
+  beam/               optional BEAM supervision adapter
+docs/                 public architecture, CLI, CI, evidence, and release docs
+scenarios/            scenario documentation
+```
+
+## Status
+
+This repository is prepared as a V1 candidate once the tag checklist is completed
+by the human operator. No V1 tag is created by the repository contents alone.
+
+General planners, live LLM calls, persistence, UI, distributed runtimes,
+production integrations, and release automation have not started.

@@ -10,6 +10,7 @@ The CLI provides stable commands that external supervisors can invoke. It gives 
 WP15 adds deterministic scenario evidence verification over the same known scenario set.
 WP16 backs the scenario list with deterministic registry manifests and adds manifest inspection and validation commands.
 WP17 adds deterministic operator reports as concise markdown or line-based summaries derived from existing scenario evidence.
+WP19 prepares the CLI documentation for a V1 candidate tag without changing command semantics.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -209,3 +210,9 @@ The CLI does not:
 - Implement planning or new scenario semantics.
 
 The CLI is intentionally small. It is a process boundary over existing deterministic Rust APIs, not a general operator console.
+
+## V1 Candidate Notes
+
+The CLI examples in this document are current for the V1 candidate. The CLI does not create tags,
+publish releases, persist artifacts, or claim that remote CI has passed. Use `cargo run -q` when
+capturing deterministic stdout for demos.

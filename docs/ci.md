@@ -94,6 +94,9 @@ mix test
 The local commands do not prove that GitHub Actions has passed remotely. They
 only verify the same quality gate inputs in the local environment.
 
+For V1 tag preparation, complete `docs/v1-tag-checklist.md` after local checks
+and after observing a green GitHub Actions run on the target commit.
+
 ## Non-Goals
 
 The CI workflow deliberately does not implement:

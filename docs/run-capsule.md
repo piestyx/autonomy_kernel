@@ -145,3 +145,6 @@ Operator reports include the capsule fingerprint and compact state/event summari
 ```bash
 cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 ```
+
+For V1 tag preparation, capsule fingerprints in the scenario registry should match the current
+canonical capsule exports before the human operator creates a tag.

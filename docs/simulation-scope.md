@@ -24,6 +24,18 @@ WP11 adds `autonomy-cli`, a deterministic Rust command-line boundary for listing
 
 WP12 connects the optional BEAM adapter to `autonomy-cli` through an allowlisted process boundary. Rust remains authoritative for scenario execution, replay, policy, scheduler, proposal, and artifact semantics.
 
+WP13 adds deterministic run capsules for known scenarios.
+
+WP14 adds deterministic equivalence fingerprints over canonical evidence exports.
+
+WP15 adds non-mutating evidence verification.
+
+WP16 adds deterministic scenario registry manifests.
+
+WP17 adds deterministic operator reports.
+
+WP18 adds a CI quality gate for Rust, CLI, BEAM, and repository hygiene checks.
+
 ## Included in V1
 
 V1 includes:
@@ -49,6 +61,8 @@ V1 includes:
 - Optional BEAM adapter scaffold for supervision-boundary experimentation.
 - Deterministic Rust CLI boundary for scenario execution and causal artifact export.
 - Controlled BEAM-to-Rust CLI invocation for allowlisted scenario and artifact requests.
+- Deterministic run capsules, fingerprints, verification reports, scenario manifests, and operator reports.
+- GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
 
@@ -63,8 +77,6 @@ V1 excludes:
 - Realistic robotics physics.
 - Combat.
 - Graphics-heavy UI.
-- Mars time.
-- Slime mould topology.
 - Advanced routing.
 - Dynamic hierarchy.
 - General rule engine or dynamic constraint learning.
@@ -74,6 +86,8 @@ V1 excludes:
 - Graph viewer or interactive UI.
 - Rust execution through BEAM ports, NIFs, FFI, HTTP, networking, or shell strings.
 - CLI networking, persistence, interactive UI, or dynamic scenario loading.
+- Release, deployment, Docker, publishing, or coverage automation.
+- Cryptographic signing, tamper-proofing, or real-world safety certification.
 
 ## Initial Scenario Shape
 
@@ -98,6 +112,8 @@ The grid world should provide enough complexity to expose coordination problems 
 - Optional adapter-level BEAM supervision boundary.
 - Deterministic CLI output for known scenario runs and artifacts.
 - Allowlisted BEAM-to-Rust CLI process invocation.
+- Run capsule, verification, manifest, and operator report generation.
+- CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.
 - Failure reporting.
