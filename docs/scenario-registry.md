@@ -93,3 +93,16 @@ The scenario registry does not:
 
 The registry prepares known scenarios for CI checks, operator reports, and release review without
 creating a new execution layer.
+
+## Operator Reports
+
+WP17 uses scenario manifests as the metadata source for operator reports. The report includes the
+manifest title, category, purpose, expected acceptance criteria, and the result of manifest
+validation. It does not modify registry entries or treat manifests as executable scenario
+definitions.
+
+Generate a report from a registered scenario:
+
+```bash
+cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
+```

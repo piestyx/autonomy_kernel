@@ -3,12 +3,14 @@ use std::fmt;
 
 use autonomy_core::Tick;
 use autonomy_replay::{
-    build_causal_artifact, export_artifact_lines, export_artifact_text, export_run_capsule_lines,
+    build_causal_artifact, build_operator_report, export_artifact_lines, export_artifact_text,
+    export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
     export_run_capsule_text, run_capsule_for_scenario, run_mining_bootstrap, run_policy_gate,
     run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery, scenario_manifest,
     supported_scenario_names, validate_scenario_against_manifest, verify_scenario_evidence,
-    ScenarioError, ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError,
-    ScenarioRun, VerificationError, VerificationReport,
+    OperatorReport, OperatorReportError, ScenarioError, ScenarioManifest,
+    ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun, VerificationError,
+    VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
@@ -25,6 +27,7 @@ pub const EXIT_ARTIFACT_FAILED: i32 = 4;
 pub const EXIT_CAPSULE_FAILED: i32 = 5;
 pub const EXIT_VERIFICATION_FAILED: i32 = 6;
 pub const EXIT_MANIFEST_VALIDATION_FAILED: i32 = 7;
+pub const EXIT_OPERATOR_REPORT_FAILED: i32 = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -64,6 +67,22 @@ pub enum ArtifactFormat {
     Lines,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperatorReportFormat {
+    Markdown,
+    Lines,
+}
+
+impl OperatorReportFormat {
+    pub fn parse(value: &str) -> Result<Self, CliError> {
+        match value {
+            "markdown" => Ok(Self::Markdown),
+            "lines" => Ok(Self::Lines),
+            _ => Err(CliError::UnsupportedOperatorReportFormat(value.to_string())),
+        }
+    }
+}
+
 impl ArtifactFormat {
     pub fn parse(value: &str) -> Result<Self, CliError> {
         match value {
@@ -93,6 +112,8 @@ pub enum CliError {
     CapsuleExportFailed { scenario: String, reason: String },
     VerificationFailed { scenario: String, reason: String },
     ManifestValidationFailed { scenario: String, reason: String },
+    UnsupportedOperatorReportFormat(String),
+    OperatorReportFailed { scenario: String, reason: String },
 }
 
 impl CliError {
@@ -107,6 +128,9 @@ impl CliError {
             Self::CapsuleExportFailed { .. } => EXIT_CAPSULE_FAILED,
             Self::VerificationFailed { .. } => EXIT_VERIFICATION_FAILED,
             Self::ManifestValidationFailed { .. } => EXIT_MANIFEST_VALIDATION_FAILED,
+            Self::UnsupportedOperatorReportFormat(_) | Self::OperatorReportFailed { .. } => {
+                EXIT_OPERATOR_REPORT_FAILED
+            }
         }
     }
 }
@@ -141,6 +165,15 @@ impl fmt::Display for CliError {
                 write!(
                     f,
                     "manifest validation for scenario '{scenario}' failed: {reason}"
+                )
+            }
+            Self::UnsupportedOperatorReportFormat(format) => {
+                write!(f, "unsupported operator report format '{format}'")
+            }
+            Self::OperatorReportFailed { scenario, reason } => {
+                write!(
+                    f,
+                    "operator report for scenario '{scenario}' failed: {reason}"
                 )
             }
         }
@@ -182,9 +215,14 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
             let validation = validate_cli_scenario_manifest(name)?;
             Ok(render_scenario_manifest_validation(&validation))
         }
+        ["operator-report", name] => export_cli_operator_report(name, OperatorReportFormat::Markdown),
+        ["operator-report", name, format] => {
+            let format = OperatorReportFormat::parse(format)?;
+            export_cli_operator_report(name, format)
+        }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, or validate-scenario-manifest <scenario-name>",
+            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -258,6 +296,37 @@ pub fn validate_cli_scenario_manifest(name: &str) -> Result<ScenarioManifestVali
     })
 }
 
+pub fn build_cli_operator_report(name: &str) -> Result<OperatorReport, CliError> {
+    let scenario = CliScenario::parse(name)?;
+    build_operator_report(scenario.name()).map_err(|error| match error {
+        OperatorReportError::UnsupportedScenario(name) => CliError::UnsupportedScenario(name),
+        OperatorReportError::ScenarioFailed(reason) => CliError::OperatorReportFailed {
+            scenario: scenario.name().to_string(),
+            reason,
+        },
+        OperatorReportError::ManifestValidationFailed(reason) => CliError::OperatorReportFailed {
+            scenario: scenario.name().to_string(),
+            reason: reason.to_string(),
+        },
+        OperatorReportError::EvidenceVerificationFailed(reason) => CliError::OperatorReportFailed {
+            scenario: scenario.name().to_string(),
+            reason: reason.to_string(),
+        },
+    })
+}
+
+pub fn export_cli_operator_report(
+    name: &str,
+    format: OperatorReportFormat,
+) -> Result<String, CliError> {
+    let report = build_cli_operator_report(name)?;
+
+    Ok(match format {
+        OperatorReportFormat::Markdown => export_operator_report_markdown(&report),
+        OperatorReportFormat::Lines => export_operator_report_lines(&report),
+    })
+}
+
 fn run_scenario(scenario: CliScenario) -> Result<ScenarioRun, ScenarioError> {
     match scenario {
         CliScenario::MiningBootstrap => run_mining_bootstrap(),
@@ -286,11 +355,12 @@ fn summary_from_run(scenario: CliScenario, run: &ScenarioRun) -> CliScenarioSumm
 #[cfg(test)]
 mod tests {
     use super::{
-        export_cli_artifact, export_cli_capsule, list_scenarios, run_cli, run_cli_scenario,
-        show_cli_scenario, validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat,
-        CliError, CliScenario, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED, EXIT_INVALID_USAGE,
-        EXIT_MANIFEST_VALIDATION_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
-        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
+        build_cli_operator_report, export_cli_artifact, export_cli_capsule,
+        export_cli_operator_report, list_scenarios, run_cli, run_cli_scenario, show_cli_scenario,
+        validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat, CliError, CliScenario,
+        OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED, EXIT_INVALID_USAGE,
+        EXIT_MANIFEST_VALIDATION_FAILED, EXIT_OPERATOR_REPORT_FAILED, EXIT_SCENARIO_FAILED,
+        EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -594,6 +664,91 @@ mod tests {
     }
 
     #[test]
+    fn operator_report_scheduled_mining_markdown_is_deterministic() {
+        let first = run_cli(["operator-report", "scheduled-mining", "markdown"])
+            .expect("operator report should render");
+        let second = run_cli(["operator-report", "scheduled-mining", "markdown"])
+            .expect("operator report should render");
+
+        assert_eq!(first, second);
+        assert!(first.starts_with("# Operator Report: Scheduled Mining\n"));
+        assert!(first.contains("scenario: scheduled-mining\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("capsule_fingerprint: fp:2561cf6285eb36bc\n"));
+        assert!(first.contains("## Notable Events\n"));
+    }
+
+    #[test]
+    fn operator_report_proposal_adapter_markdown_is_deterministic() {
+        let first = run_cli(["operator-report", "proposal-adapter", "markdown"])
+            .expect("operator report should render");
+        let second = run_cli(["operator-report", "proposal-adapter", "markdown"])
+            .expect("operator report should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("# Operator Report: Proposal Adapter\n"));
+        assert!(first.contains("ProposalRejected"));
+        assert!(first.contains("ProposalAccepted"));
+    }
+
+    #[test]
+    fn operator_report_default_format_is_markdown() {
+        let default_output = run_cli(["operator-report", "scheduled-mining"])
+            .expect("operator report should render");
+        let explicit_output = run_cli(["operator-report", "scheduled-mining", "markdown"])
+            .expect("operator report should render");
+
+        assert_eq!(default_output, explicit_output);
+    }
+
+    #[test]
+    fn operator_report_lines_are_deterministic() {
+        let first = export_cli_operator_report("scheduled-mining", OperatorReportFormat::Lines)
+            .expect("operator report should render");
+        let second = export_cli_operator_report("scheduled-mining", OperatorReportFormat::Lines)
+            .expect("operator report should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("operator_report|scenario|scheduled-mining\n"));
+        assert!(first.contains("operator_report|status|passed\n"));
+        assert!(first.contains("notable|"));
+    }
+
+    #[test]
+    fn build_cli_operator_report_returns_structured_report() {
+        let report =
+            build_cli_operator_report("policy-gate").expect("operator report should build");
+
+        assert_eq!(report.scenario_name, "policy-gate");
+        assert!(report.manifest_validation_passed);
+        assert!(report.evidence_verification_passed);
+        assert!(report
+            .notable_events
+            .iter()
+            .any(|event| event.description.contains("PolicyRejected")));
+    }
+
+    #[test]
+    fn unsupported_operator_report_inputs_fail_deterministically() {
+        assert_eq!(
+            run_cli(["operator-report", "unknown", "markdown"]),
+            Err(CliError::UnsupportedScenario("unknown".to_string()))
+        );
+        assert_eq!(
+            OperatorReportFormat::parse("html"),
+            Err(CliError::UnsupportedOperatorReportFormat(
+                "html".to_string()
+            ))
+        );
+        assert_eq!(
+            run_cli(["operator-report", "scheduled-mining", "html"]),
+            Err(CliError::UnsupportedOperatorReportFormat(
+                "html".to_string()
+            ))
+        );
+    }
+
+    #[test]
     fn unsupported_artifact_format_fails_with_stable_error() {
         assert_eq!(
             ArtifactFormat::parse("json"),
@@ -656,6 +811,10 @@ mod tests {
             run_cli(["validate-scenario-manifest"]),
             Err(CliError::InvalidUsage(_))
         ));
+        assert!(matches!(
+            run_cli(["operator-report"]),
+            Err(CliError::InvalidUsage(_))
+        ));
     }
 
     #[test]
@@ -709,6 +868,17 @@ mod tests {
             assert!(!output.contains("2026-"));
             assert!(!output.contains("UTC"));
         }
+    }
+
+    #[test]
+    fn operator_report_output_does_not_include_absolute_paths_or_timestamps() {
+        let output = run_cli(["operator-report", "proposal-adapter", "markdown"])
+            .expect("operator report should render");
+
+        assert!(!output.contains("/home/"));
+        assert!(!output.contains("Projects/piestyx"));
+        assert!(!output.contains("2026-"));
+        assert!(!output.contains("UTC"));
     }
 
     fn capsule_fingerprint_line(output: &str) -> &str {
@@ -768,6 +938,18 @@ mod tests {
             }
             .exit_code(),
             EXIT_MANIFEST_VALIDATION_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedOperatorReportFormat("bad".to_string()).exit_code(),
+            EXIT_OPERATOR_REPORT_FAILED
+        );
+        assert_eq!(
+            CliError::OperatorReportFailed {
+                scenario: "s".to_string(),
+                reason: "r".to_string(),
+            }
+            .exit_code(),
+            EXIT_OPERATOR_REPORT_FAILED
         );
     }
 }

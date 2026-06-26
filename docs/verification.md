@@ -17,6 +17,7 @@ Verification checks whether a known scenario run is internally consistent across
 - Run capsule summaries.
 - Run capsule fingerprints.
 - Scenario manifest expectations.
+- Operator report inputs.
 
 Replay remains the authoritative state reconstruction mechanism. Verification checks whether the
 derived evidence around that replay still agrees with itself.
@@ -61,6 +62,12 @@ requires evidence verification to pass.
 Manifest validation does not change verifier semantics. It is a separate consistency check for
 known scenario metadata.
 
+## Operator Reports
+
+WP17 adds operator reports on top of verification, manifests, and run capsules. Reports include the
+evidence verification result and manifest validation result, but they do not change verifier
+semantics. They are deterministic summaries for human review.
+
 ## CLI Usage
 
 Verify a known scenario:
@@ -74,6 +81,12 @@ Validate a known scenario manifest:
 
 ```bash
 cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+```
+
+Generate a report that includes verification status:
+
+```bash
+cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 ```
 
 The CLI returns deterministic text with scenario name, verification status, check count, failure

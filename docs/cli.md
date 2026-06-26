@@ -9,6 +9,7 @@ The CLI is an external process interface over existing Rust scenario and artifac
 The CLI provides stable commands that external supervisors can invoke. It gives a narrow way to run known deterministic scenarios, export causal artifacts, and export run capsules while keeping replay, policy, scheduler, proposal, reducer, and event authority inside Rust.
 WP15 adds deterministic scenario evidence verification over the same known scenario set.
 WP16 backs the scenario list with deterministic registry manifests and adds manifest inspection and validation commands.
+WP17 adds deterministic operator reports as concise markdown or line-based summaries derived from existing scenario evidence.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -59,6 +60,13 @@ Validate scenario evidence against the manifest:
 cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 ```
 
+Generate an operator report:
+
+```bash
+cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
+cargo run -p autonomy-cli -- operator-report scheduled-mining lines
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -86,6 +94,10 @@ Verification output is deterministic and reports replay agreement, evidence chec
 
 Manifest output is deterministic and reports the scenario purpose, category, supported commands,
 expected outcomes, expected capsule fingerprint, and acceptance criteria.
+
+Operator report output is deterministic and reports scenario metadata, replay status, manifest
+validation, evidence verification, capsule fingerprint, state summary, event summary, causal
+summary, notable boundary events, and acceptance criteria.
 
 ## Output Determinism
 
@@ -145,6 +157,21 @@ checks: 7
 failures: 0
 ```
 
+`operator-report` markdown output starts with this shape:
+
+```text
+# Operator Report: Scheduled Mining
+
+scenario: scheduled-mining
+category: scheduler
+status: passed
+replay_verified: true
+objective_satisfied: true
+manifest_validation: passed
+evidence_verification: passed
+capsule_fingerprint: fp:2561cf6285eb36bc
+```
+
 ## Exit Codes
 
 The current exit code mapping is:
@@ -158,6 +185,7 @@ The current exit code mapping is:
 5 = capsule export failed
 6 = verification failed
 7 = manifest validation failed
+8 = operator report failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.
@@ -173,6 +201,7 @@ The CLI does not:
 - Persist event logs or artifacts.
 - Verify arbitrary imported evidence files.
 - Load arbitrary scenario manifests.
+- Persist operator reports to files by default.
 - Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.
 - Call live LLM providers.

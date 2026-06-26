@@ -1,6 +1,7 @@
 pub mod artifact;
 pub mod causal_graph;
 pub mod event_log;
+pub mod operator_report;
 pub mod replay;
 pub mod run_capsule;
 pub mod scenario;
@@ -23,6 +24,11 @@ pub use event_log::{
     record_proposal_rejected, record_proposal_text, record_scheduled_step, record_task_assigned,
     record_task_created, record_worker_failure, record_worker_recovery, EventEnvelope, EventKind,
     EventLog, ExecutionError, ScheduledExecutionError,
+};
+pub use operator_report::{
+    build_operator_report, export_operator_report_lines, export_operator_report_markdown,
+    OperatorEventSummary, OperatorNotableEvent, OperatorReport, OperatorReportError,
+    OperatorReportStatus, OperatorStateSummary,
 };
 pub use replay::{replay_events, ReplayError};
 pub use run_capsule::{

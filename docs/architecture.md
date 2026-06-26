@@ -75,6 +75,11 @@ WP16 adds deterministic scenario registry manifests. The registry records known 
 expected outcomes, expected capsule fingerprints, supported commands, and acceptance criteria. It
 is metadata for validation and reporting, not a new execution layer.
 
+WP17 adds deterministic operator reports. Reports summarize existing scenario manifests, run
+capsules, verification reports, state and event summaries, capsule fingerprints, and notable
+boundary events into concise markdown or line-based output. They are reporting artifacts only and
+do not mutate state, append events, persist files by default, or change execution semantics.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
@@ -123,3 +128,6 @@ WP11 adds CLI process output only. WP12 allows the optional BEAM adapter to call
 WP13 adds stdout capsule exports only. It does not add database persistence, file-backed capsule writing by default, timestamps, state hashing, or cryptographic proofs.
 
 WP14 adds dependency-free FNV-1a fingerprints over canonical text. It does not add cryptographic signing, tamper resistance, persistence, networking, or replay semantic changes.
+
+WP17 adds operator report exports for human review. It does not add a UI, dashboard, persistence
+system, networking, live model calls, or new execution behavior.

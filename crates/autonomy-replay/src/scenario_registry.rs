@@ -19,6 +19,7 @@ const ALL_COMMANDS: &[ScenarioCommand] = &[
     ScenarioCommand::ExportCapsuleText,
     ScenarioCommand::ExportCapsuleLines,
     ScenarioCommand::VerifyScenario,
+    ScenarioCommand::OperatorReport,
 ];
 
 const MINING_BOOTSTRAP_ACCEPTANCE: &[&str] = &[
@@ -177,6 +178,7 @@ pub enum ScenarioCommand {
     ExportCapsuleText,
     ExportCapsuleLines,
     VerifyScenario,
+    OperatorReport,
 }
 
 impl ScenarioCommand {
@@ -188,6 +190,7 @@ impl ScenarioCommand {
             Self::ExportCapsuleText => "export-capsule text",
             Self::ExportCapsuleLines => "export-capsule lines",
             Self::VerifyScenario => "verify-scenario",
+            Self::OperatorReport => "operator-report",
         }
     }
 }

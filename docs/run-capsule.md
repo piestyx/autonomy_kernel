@@ -4,6 +4,7 @@ WP13 adds deterministic run capsules for known Autonomy Kernel scenarios.
 
 WP15 adds deterministic evidence verification over those capsules and their source evidence.
 WP16 adds scenario manifests that store the expected capsule fingerprint for each known scenario.
+WP17 adds operator reports that include capsule fingerprints and compact capsule-derived summaries.
 
 A run capsule is an inspectable proof bundle for one scenario execution. It packages compact scenario evidence into deterministic text without changing execution semantics.
 
@@ -22,6 +23,8 @@ Run capsules make a scenario run easier to review as one artifact. They combine:
 
 The event log remains the source of truth. Replay remains the state reconstruction mechanism. The capsule is a derived evidence bundle, not an execution mechanism.
 The verifier is a further derived audit layer over the capsule and its source evidence. It does not replace replay or the capsule export.
+Operator reports are another derived layer. They summarize capsule fields for human inspection but
+do not replace the full capsule export.
 
 ## Construction
 
@@ -135,4 +138,10 @@ Manifest validation compares the current capsule fingerprint with the expected r
 
 ```bash
 cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+```
+
+Operator reports include the capsule fingerprint and compact state/event summaries:
+
+```bash
+cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 ```
