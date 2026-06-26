@@ -30,6 +30,7 @@ evidence artifacts.
 - Evidence verification reports.
 - Scenario registry manifests.
 - Operator reports.
+- Continuous deterministic run loop with `continuous-mining`.
 - Deterministic Rust CLI boundary.
 - Optional BEAM adapter invoking the Rust CLI through an allowlisted process
   boundary.
@@ -54,6 +55,8 @@ cargo run -p autonomy-cli -- verify-scenario scheduled-mining
 cargo run -p autonomy-cli -- show-scenario scheduled-mining
 cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
+cargo run -p autonomy-cli -- list-continuous-runs
+cargo run -p autonomy-cli -- run-continuous continuous-mining 10
 ```
 
 Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
@@ -104,6 +107,8 @@ claim a remote CI pass.
 - No cryptographic signing or tamper-proof audit.
 - Fingerprints are deterministic equivalence aids only.
 - Scheduler is minimal and domain-specific.
+- Continuous run driver is deterministic and scripted.
+- No latency model or competing-world comparison is implemented yet.
 - Proposal parsing is strict structured text, not natural-language
   understanding.
 - Policy validation is limited to current direct worker actions.

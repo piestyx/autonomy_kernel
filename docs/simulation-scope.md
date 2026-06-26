@@ -36,6 +36,10 @@ WP17 adds deterministic operator reports.
 
 WP18 adds a CI quality gate for Rust, CLI, BEAM, and repository hygiene checks.
 
+WP20 adds `continuous-mining`, a bounded deterministic run that repeats scheduler-driven
+mine/deposit assignments until the objective is satisfied or a configured max step count is
+reached.
+
 ## Included in V1
 
 V1 includes:
@@ -62,6 +66,7 @@ V1 includes:
 - Deterministic Rust CLI boundary for scenario execution and causal artifact export.
 - Controlled BEAM-to-Rust CLI invocation for allowlisted scenario and artifact requests.
 - Deterministic run capsules, fingerprints, verification reports, scenario manifests, and operator reports.
+- Bounded deterministic continuous-mining run loop.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -88,6 +93,7 @@ V1 excludes:
 - CLI networking, persistence, interactive UI, or dynamic scenario loading.
 - Release, deployment, Docker, publishing, or coverage automation.
 - Cryptographic signing, tamper-proofing, or real-world safety certification.
+- Stochastic environments, latency modelling, competing worlds, or real-time scheduling.
 
 ## Initial Scenario Shape
 
@@ -113,6 +119,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Deterministic CLI output for known scenario runs and artifacts.
 - Allowlisted BEAM-to-Rust CLI process invocation.
 - Run capsule, verification, manifest, and operator report generation.
+- Bounded continuous-run execution for repeated deterministic scheduler/policy/action cycles.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

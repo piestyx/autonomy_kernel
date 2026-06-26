@@ -5,18 +5,20 @@ use autonomy_core::Tick;
 use autonomy_replay::{
     build_causal_artifact, build_operator_report, export_artifact_lines, export_artifact_text,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
-    export_run_capsule_text, run_capsule_for_scenario, run_mining_bootstrap, run_policy_gate,
-    run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery, scenario_manifest,
-    supported_scenario_names, validate_scenario_against_manifest, verify_scenario_evidence,
-    OperatorReport, OperatorReportError, ScenarioError, ScenarioManifest,
-    ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun, VerificationError,
-    VerificationReport,
+    export_run_capsule_text, run_capsule_for_scenario, run_continuous, run_mining_bootstrap,
+    run_policy_gate, run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery,
+    scenario_manifest, supported_continuous_run_names, supported_scenario_names,
+    validate_scenario_against_manifest, verify_scenario_evidence, ContinuousRunConfig,
+    ContinuousRunError, ContinuousRunResult, OperatorReport, OperatorReportError, ScenarioError,
+    ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
+    VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
 use crate::output::{
-    render_artifact_export, render_scenario_list, render_scenario_manifest,
-    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
+    render_artifact_export, render_continuous_run_list, render_continuous_run_result,
+    render_scenario_list, render_scenario_manifest, render_scenario_manifest_validation,
+    render_scenario_summary, render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -28,6 +30,7 @@ pub const EXIT_CAPSULE_FAILED: i32 = 5;
 pub const EXIT_VERIFICATION_FAILED: i32 = 6;
 pub const EXIT_MANIFEST_VALIDATION_FAILED: i32 = 7;
 pub const EXIT_OPERATOR_REPORT_FAILED: i32 = 8;
+pub const EXIT_CONTINUOUS_RUN_FAILED: i32 = 9;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -114,6 +117,8 @@ pub enum CliError {
     ManifestValidationFailed { scenario: String, reason: String },
     UnsupportedOperatorReportFormat(String),
     OperatorReportFailed { scenario: String, reason: String },
+    UnsupportedContinuousRun(String),
+    InvalidMaxSteps(String),
 }
 
 impl CliError {
@@ -130,6 +135,9 @@ impl CliError {
             Self::ManifestValidationFailed { .. } => EXIT_MANIFEST_VALIDATION_FAILED,
             Self::UnsupportedOperatorReportFormat(_) | Self::OperatorReportFailed { .. } => {
                 EXIT_OPERATOR_REPORT_FAILED
+            }
+            Self::UnsupportedContinuousRun(_) | Self::InvalidMaxSteps(_) => {
+                EXIT_CONTINUOUS_RUN_FAILED
             }
         }
     }
@@ -176,6 +184,10 @@ impl fmt::Display for CliError {
                     "operator report for scenario '{scenario}' failed: {reason}"
                 )
             }
+            Self::UnsupportedContinuousRun(name) => {
+                write!(f, "unsupported continuous run '{name}'")
+            }
+            Self::InvalidMaxSteps(value) => write!(f, "invalid max steps '{value}'"),
         }
     }
 }
@@ -186,10 +198,19 @@ pub fn list_scenarios() -> &'static [&'static str] {
     supported_scenario_names()
 }
 
+pub fn list_continuous_runs() -> &'static [&'static str] {
+    supported_continuous_run_names()
+}
+
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
     let args: Vec<&str> = args.into_iter().collect();
     match args.as_slice() {
         ["list-scenarios"] => Ok(render_scenario_list(list_scenarios())),
+        ["list-continuous-runs"] => Ok(render_continuous_run_list(list_continuous_runs())),
+        ["run-continuous", name, max_steps] => {
+            let result = run_cli_continuous(name, max_steps)?;
+            Ok(render_continuous_run_result(&result))
+        }
         ["run-scenario", name] => {
             let summary = run_cli_scenario(name)?;
             Ok(render_scenario_summary(&summary))
@@ -222,7 +243,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-scenarios, list-continuous-runs, run-continuous <continuous-run-name> <max-steps>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -235,6 +256,27 @@ pub fn run_cli_scenario(name: &str) -> Result<CliScenarioSummary, CliError> {
     })?;
 
     Ok(summary_from_run(scenario, &run))
+}
+
+pub fn run_cli_continuous(name: &str, max_steps: &str) -> Result<ContinuousRunResult, CliError> {
+    if !list_continuous_runs().contains(&name) {
+        return Err(CliError::UnsupportedContinuousRun(name.to_string()));
+    }
+
+    let max_steps = max_steps
+        .parse::<u32>()
+        .map_err(|_| CliError::InvalidMaxSteps(max_steps.to_string()))?;
+
+    run_continuous(ContinuousRunConfig {
+        scenario_name: "continuous-mining",
+        max_steps,
+        stop_when_objective_satisfied: true,
+    })
+    .map_err(|error| match error {
+        ContinuousRunError::UnsupportedContinuousRun(name) => {
+            CliError::UnsupportedContinuousRun(name)
+        }
+    })
 }
 
 pub fn export_cli_artifact(name: &str, format: ArtifactFormat) -> Result<String, CliError> {
@@ -358,9 +400,10 @@ mod tests {
         build_cli_operator_report, export_cli_artifact, export_cli_capsule,
         export_cli_operator_report, list_scenarios, run_cli, run_cli_scenario, show_cli_scenario,
         validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat, CliError, CliScenario,
-        OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED, EXIT_INVALID_USAGE,
-        EXIT_MANIFEST_VALIDATION_FAILED, EXIT_OPERATOR_REPORT_FAILED, EXIT_SCENARIO_FAILED,
-        EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
+        OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
+        EXIT_CONTINUOUS_RUN_FAILED, EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED,
+        EXIT_OPERATOR_REPORT_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
+        EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -479,6 +522,49 @@ mod tests {
         assert_eq!(
             output,
             "supported_scenarios:\n- mining-bootstrap\n- worker-failure\n- policy-gate\n- scheduled-mining\n- proposal-adapter\n"
+        );
+    }
+
+    #[test]
+    fn list_continuous_runs_output_is_stable() {
+        let output = run_cli(["list-continuous-runs"]).expect("list should succeed");
+
+        assert_eq!(output, "supported_continuous_runs:\n- continuous-mining\n");
+    }
+
+    #[test]
+    fn run_continuous_output_is_deterministic() {
+        let first = run_cli(["run-continuous", "continuous-mining", "10"])
+            .expect("continuous run should succeed");
+        let second = run_cli(["run-continuous", "continuous-mining", "10"])
+            .expect("continuous run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("continuous_run: continuous-mining\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("steps_attempted: 10\n"));
+        assert!(first.contains("steps_completed: 6\n"));
+        assert!(first.contains("stop_reason: objective_satisfied\n"));
+        assert!(first.contains("replay_verified: true\n"));
+        assert!(first.contains("objective_satisfied: true\n"));
+        assert!(first.contains("events: 38\n"));
+        assert!(first.contains("final_tick: 6\n"));
+        assert!(first.contains("capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn unsupported_continuous_run_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-continuous", "missing", "10"]),
+            Err(CliError::UnsupportedContinuousRun("missing".to_string()))
+        );
+    }
+
+    #[test]
+    fn invalid_max_steps_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-continuous", "continuous-mining", "ten"]),
+            Err(CliError::InvalidMaxSteps("ten".to_string()))
         );
     }
 
@@ -815,6 +901,10 @@ mod tests {
             run_cli(["operator-report"]),
             Err(CliError::InvalidUsage(_))
         ));
+        assert!(matches!(
+            run_cli(["run-continuous", "continuous-mining"]),
+            Err(CliError::InvalidUsage(_))
+        ));
     }
 
     #[test]
@@ -874,6 +964,17 @@ mod tests {
     fn operator_report_output_does_not_include_absolute_paths_or_timestamps() {
         let output = run_cli(["operator-report", "proposal-adapter", "markdown"])
             .expect("operator report should render");
+
+        assert!(!output.contains("/home/"));
+        assert!(!output.contains("Projects/piestyx"));
+        assert!(!output.contains("2026-"));
+        assert!(!output.contains("UTC"));
+    }
+
+    #[test]
+    fn continuous_run_output_does_not_include_absolute_paths_or_timestamps() {
+        let output = run_cli(["run-continuous", "continuous-mining", "10"])
+            .expect("continuous run should render");
 
         assert!(!output.contains("/home/"));
         assert!(!output.contains("Projects/piestyx"));
@@ -950,6 +1051,14 @@ mod tests {
             }
             .exit_code(),
             EXIT_OPERATOR_REPORT_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedContinuousRun("bad".to_string()).exit_code(),
+            EXIT_CONTINUOUS_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::InvalidMaxSteps("bad".to_string()).exit_code(),
+            EXIT_CONTINUOUS_RUN_FAILED
         );
     }
 }

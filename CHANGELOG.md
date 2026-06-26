@@ -25,6 +25,7 @@
 - Evidence verification reports.
 - Scenario registry manifests and manifest validation.
 - Operator reports in markdown and line-based formats.
+- Continuous deterministic run loop with `continuous-mining`.
 - Deterministic Rust CLI commands for scenario execution and evidence export.
 - Optional BEAM adapter with allowlisted Rust CLI process invocation.
 - GitHub Actions CI quality gate for Rust, CLI, BEAM, and repository hygiene.

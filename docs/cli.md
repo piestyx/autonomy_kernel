@@ -11,6 +11,7 @@ WP15 adds deterministic scenario evidence verification over the same known scena
 WP16 backs the scenario list with deterministic registry manifests and adds manifest inspection and validation commands.
 WP17 adds deterministic operator reports as concise markdown or line-based summaries derived from existing scenario evidence.
 WP19 prepares the CLI documentation for a V1 candidate tag without changing command semantics.
+WP20 adds bounded deterministic continuous-run commands.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -68,6 +69,13 @@ cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 cargo run -p autonomy-cli -- operator-report scheduled-mining lines
 ```
 
+List and run continuous deterministic runs:
+
+```bash
+cargo run -p autonomy-cli -- list-continuous-runs
+cargo run -p autonomy-cli -- run-continuous continuous-mining 10
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -99,6 +107,10 @@ expected outcomes, expected capsule fingerprint, and acceptance criteria.
 Operator report output is deterministic and reports scenario metadata, replay status, manifest
 validation, evidence verification, capsule fingerprint, state summary, event summary, causal
 summary, notable boundary events, and acceptance criteria.
+
+Continuous run output is deterministic and reports run name, status, attempted and completed steps,
+stop reason, replay verification, objective satisfaction, event count, final tick, and capsule
+fingerprint.
 
 ## Output Determinism
 
@@ -203,6 +215,7 @@ The CLI does not:
 - Verify arbitrary imported evidence files.
 - Load arbitrary scenario manifests.
 - Persist operator reports to files by default.
+- Add latency modelling or continuous-run persistence.
 - Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.
 - Call live LLM providers.

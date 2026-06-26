@@ -102,3 +102,7 @@ The markdown format is deliberately concise. More detailed event or graph inspec
 
 Operator reports are suitable for V1 candidate review and demos, but they are not persisted by
 default and are not a dashboard or operational control surface.
+
+WP20 continuous runs currently expose deterministic CLI summaries and capsule fingerprints. They do
+not yet have a dedicated operator-report command; fixed scenario reports remain the report surface
+for V1 evidence cases.

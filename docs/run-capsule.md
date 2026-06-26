@@ -148,3 +148,7 @@ cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 
 For V1 tag preparation, capsule fingerprints in the scenario registry should match the current
 canonical capsule exports before the human operator creates a tag.
+
+Continuous runs can also build capsules from their initial state, final state, and event stream.
+These capsules are deterministic evidence for the bounded run, but they do not alter the fixed
+scenario registry or its expected fingerprints.

@@ -1,5 +1,6 @@
 pub mod artifact;
 pub mod causal_graph;
+pub mod continuous_run;
 pub mod event_log;
 pub mod operator_report;
 pub mod replay;
@@ -16,6 +17,11 @@ pub use artifact::{
 pub use causal_graph::{
     build_causal_graph, export_causal_graph_lines, export_causal_graph_text, CausalEdge,
     CausalEdgeKind, CausalGraph, CausalNode, CausalNodeId, CausalNodeKind,
+};
+pub use continuous_run::{
+    continuous_run_capsule, run_continuous, run_continuous_mining, supported_continuous_run_names,
+    ContinuousMiningDriver, ContinuousRunConfig, ContinuousRunDriver, ContinuousRunError,
+    ContinuousRunResult, ContinuousRunStatus, ContinuousRunStopReason, DriverStep,
 };
 pub use event_log::{
     assignment_for_action_event, events_for_assignment, parse_validate_and_record_proposal,

@@ -1,7 +1,7 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
-    export_verification_report_text, ScenarioManifest, ScenarioManifestValidation,
-    VerificationReport,
+    export_verification_report_text, ContinuousRunResult, ScenarioManifest,
+    ScenarioManifestValidation, VerificationReport,
 };
 
 use crate::cli::{CliError, CliScenarioSummary};
@@ -13,6 +13,51 @@ pub fn render_scenario_list(scenarios: &[&str]) -> String {
         output.push_str(scenario);
         output.push('\n');
     }
+    output
+}
+
+pub fn render_continuous_run_list(runs: &[&str]) -> String {
+    let mut output = String::from("supported_continuous_runs:\n");
+    for run in runs {
+        output.push_str("- ");
+        output.push_str(run);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn render_continuous_run_result(result: &ContinuousRunResult) -> String {
+    let mut output = String::new();
+    output.push_str("continuous_run: ");
+    output.push_str(&result.scenario_name);
+    output.push('\n');
+    output.push_str("status: ");
+    output.push_str(result.status.label());
+    output.push('\n');
+    output.push_str("steps_attempted: ");
+    output.push_str(&result.steps_attempted.to_string());
+    output.push('\n');
+    output.push_str("steps_completed: ");
+    output.push_str(&result.steps_completed.to_string());
+    output.push('\n');
+    output.push_str("stop_reason: ");
+    output.push_str(result.stop_reason.label());
+    output.push('\n');
+    output.push_str("replay_verified: ");
+    output.push_str(bool_label(result.replay_verified));
+    output.push('\n');
+    output.push_str("objective_satisfied: ");
+    output.push_str(bool_label(result.objective_satisfied));
+    output.push('\n');
+    output.push_str("events: ");
+    output.push_str(&result.event_count.to_string());
+    output.push('\n');
+    output.push_str("final_tick: ");
+    output.push_str(&result.final_tick.to_string());
+    output.push('\n');
+    output.push_str("capsule_fingerprint: ");
+    output.push_str(&result.capsule_fingerprint);
+    output.push('\n');
     output
 }
 
@@ -73,7 +118,7 @@ mod tests {
 
     use crate::{
         cli::{CliError, CliScenarioSummary},
-        output::{render_error, render_scenario_summary},
+        output::{render_continuous_run_list, render_error, render_scenario_summary},
     };
 
     #[test]
@@ -97,6 +142,14 @@ mod tests {
         assert_eq!(
             render_scenario_summary(&summary),
             "scenario: scheduled-mining\nstatus: ok\nreplay_verified: true\nevents: 14\nfinal_tick: 2\nobjective_satisfied: true\n"
+        );
+    }
+
+    #[test]
+    fn continuous_run_list_output_is_stable() {
+        assert_eq!(
+            render_continuous_run_list(&["continuous-mining"]),
+            "supported_continuous_runs:\n- continuous-mining\n"
         );
     }
 }
