@@ -1,5 +1,6 @@
 pub mod artifact;
 pub mod causal_graph;
+pub mod command_latency;
 pub mod continuous_run;
 pub mod event_log;
 pub mod operator_report;
@@ -18,6 +19,11 @@ pub use causal_graph::{
     build_causal_graph, export_causal_graph_lines, export_causal_graph_text, CausalEdge,
     CausalEdgeKind, CausalGraph, CausalNode, CausalNodeId, CausalNodeKind,
 };
+pub use command_latency::{
+    latency_run_capsule, run_latency, run_latency_manual_mining, supported_latency_run_names,
+    CommandSource, DelayedCommand, DelayedCommandId, DelayedCommandQueue, LatencyRunConfig,
+    LatencyRunError, LatencyRunResult, LatencyRunStatus, LatencyRunStopReason, OperatorCommand,
+};
 pub use continuous_run::{
     continuous_run_capsule, run_continuous, run_continuous_mining, supported_continuous_run_names,
     ContinuousMiningDriver, ContinuousRunConfig, ContinuousRunDriver, ContinuousRunError,
@@ -25,11 +31,12 @@ pub use continuous_run::{
 };
 pub use event_log::{
     assignment_for_action_event, events_for_assignment, parse_validate_and_record_proposal,
-    record_action, record_action_with_context, record_action_with_policy, record_decision_emitted,
-    record_objective_accepted, record_proposal_accepted, record_proposal_parsed,
-    record_proposal_rejected, record_proposal_text, record_scheduled_step, record_task_assigned,
-    record_task_created, record_worker_failure, record_worker_recovery, EventEnvelope, EventKind,
-    EventLog, ExecutionError, ScheduledExecutionError,
+    record_action, record_action_with_context, record_action_with_policy, record_command_applied,
+    record_command_submitted, record_decision_emitted, record_objective_accepted,
+    record_proposal_accepted, record_proposal_parsed, record_proposal_rejected,
+    record_proposal_text, record_scheduled_step, record_task_assigned, record_task_created,
+    record_worker_failure, record_worker_recovery, EventEnvelope, EventKind, EventLog,
+    ExecutionError, ScheduledExecutionError,
 };
 pub use operator_report::{
     build_operator_report, export_operator_report_lines, export_operator_report_markdown,

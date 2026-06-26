@@ -56,6 +56,7 @@ The repository currently includes:
 - deterministic scenario registry manifests;
 - deterministic operator reports;
 - a bounded deterministic continuous run loop with `continuous-mining`;
+- a deterministic delayed-command latency run with `latency-manual-mining`;
 - a Rust CLI boundary for scenario execution and evidence export;
 - an optional BEAM adapter that supervises and invokes the Rust CLI through an
   allowlisted process boundary;
@@ -121,6 +122,8 @@ cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
 cargo run -p autonomy-cli -- list-continuous-runs
 cargo run -p autonomy-cli -- run-continuous continuous-mining 10
+cargo run -p autonomy-cli -- list-latency-runs
+cargo run -p autonomy-cli -- run-latency latency-manual-mining 10 3
 ```
 
 Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
@@ -144,6 +147,8 @@ Autonomy Kernel V1 provides several derived evidence formats:
   inspection, demos, and release review.
 - **Continuous run results**: bounded multi-step deterministic runs with replay
   verification and capsule fingerprints.
+- **Latency run results**: bounded deterministic delayed-command runs with
+  tick-based eligibility, replay verification, and capsule fingerprints.
 
 Artifacts and reports are exported to stdout by default. The current repository
 does not implement a persistence system.
@@ -195,7 +200,8 @@ Current limitations:
 - the world model is a toy deterministic grid-world;
 - the scheduler is minimal and domain-specific;
 - the continuous run driver is deterministic and scripted;
-- no latency model or competing-world comparison is implemented yet;
+- the latency model is deterministic ticks only, with no real-time delay,
+  telemetry, or manual-vs-autonomy comparison yet;
 - proposal parsing is strict structured text, not natural-language planning;
 - policy validation is limited to current direct worker actions;
 - event logs and capsules are in-memory/stdout workflows unless future work adds

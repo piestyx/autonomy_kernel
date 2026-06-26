@@ -7,7 +7,10 @@ use autonomy_sim::{
     WorkerAction,
 };
 
-use crate::event_log::{EventEnvelope, EventKind};
+use crate::{
+    command_latency::{DelayedCommand, DelayedCommandId, OperatorCommand},
+    event_log::{EventEnvelope, EventKind},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CausalNodeId(pub u64);
@@ -53,6 +56,7 @@ pub struct CausalNode {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CausalNodeKind {
+    Command,
     Proposal,
     ProposalAccepted,
     ProposalRejected,
@@ -96,6 +100,10 @@ pub fn build_causal_graph(events: &[EventEnvelope], replay_verified: bool) -> Ca
 
     for event in events {
         match &event.kind {
+            EventKind::CommandSubmitted { command } => {
+                builder.add_command_submitted(event, command)
+            }
+            EventKind::CommandApplied { command } => builder.add_command_applied(event, command),
             EventKind::ProposalReceived { text } => builder.add_proposal_received(event, text),
             EventKind::ProposalParsed { proposal } => builder.add_proposal_parsed(event, proposal),
             EventKind::ProposalAccepted { proposal } => {
@@ -234,6 +242,7 @@ pub fn export_causal_graph_lines(graph: &CausalGraph) -> String {
 
 pub fn node_kind_name(kind: CausalNodeKind) -> &'static str {
     match kind {
+        CausalNodeKind::Command => "Command",
         CausalNodeKind::Proposal => "Proposal",
         CausalNodeKind::ProposalAccepted => "ProposalAccepted",
         CausalNodeKind::ProposalRejected => "ProposalRejected",
@@ -279,11 +288,13 @@ struct GraphBuilder {
     latest_policy: BTreeMap<AssignmentId, CausalNodeId>,
     latest_action: BTreeMap<AssignmentId, CausalNodeId>,
     latest_action_request: Option<CausalNodeId>,
+    latest_unassigned_command: Option<CausalNodeId>,
     latest_proposal_received: Option<CausalNodeId>,
     latest_proposal_parsed: Option<CausalNodeId>,
     pending_proposal_accepted: Option<CausalNodeId>,
     pending_failure: Option<PendingWorkerEvent>,
     pending_recovery: Option<PendingWorkerEvent>,
+    commands: BTreeMap<DelayedCommandId, CausalNodeId>,
     last_relevant_node: Option<CausalNodeId>,
 }
 
@@ -301,13 +312,40 @@ impl GraphBuilder {
             latest_policy: BTreeMap::new(),
             latest_action: BTreeMap::new(),
             latest_action_request: None,
+            latest_unassigned_command: None,
             latest_proposal_received: None,
             latest_proposal_parsed: None,
             pending_proposal_accepted: None,
             pending_failure: None,
             pending_recovery: None,
+            commands: BTreeMap::new(),
             last_relevant_node: None,
         }
+    }
+
+    fn add_command_submitted(&mut self, event: &EventEnvelope, command: &DelayedCommand) {
+        let node_id = self.add_node(
+            CausalNodeKind::Command,
+            format!("CommandSubmitted {}", delayed_command_label(command)),
+            Some(event.id),
+        );
+        self.commands.insert(command.id, node_id);
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_command_applied(&mut self, event: &EventEnvelope, command: &DelayedCommand) {
+        let node_id = self.add_node(
+            CausalNodeKind::Command,
+            format!("CommandApplied {}", delayed_command_label(command)),
+            Some(event.id),
+        );
+        if let Some(submitted) = self.commands.get(&command.id).copied() {
+            self.add_edge(submitted, node_id, CausalEdgeKind::Emitted);
+        }
+        if matches!(command.command, OperatorCommand::Action(_)) {
+            self.latest_unassigned_command = Some(node_id);
+        }
+        self.last_relevant_node = Some(node_id);
     }
 
     fn add_objective(&mut self, event: &EventEnvelope, objective: &Objective) {
@@ -505,6 +543,8 @@ impl GraphBuilder {
             } else if let Some(assignment) = self.assignments.get(&assignment_id).copied() {
                 self.add_edge(assignment, node_id, CausalEdgeKind::RequestedAction);
             }
+        } else if let Some(command_node) = self.latest_unassigned_command.take() {
+            self.add_edge(command_node, node_id, CausalEdgeKind::RequestedAction);
         }
 
         self.latest_action_request = Some(node_id);
@@ -620,6 +660,23 @@ fn objective_label(objective: &Objective) -> String {
             minimum.value(),
             objective.id.value()
         ),
+    }
+}
+
+fn delayed_command_label(command: &DelayedCommand) -> String {
+    format!(
+        "id={} source={} eligible_at={} command={}",
+        command.id.value(),
+        command.source.label(),
+        command.eligible_at_tick.value(),
+        operator_command_label(&command.command)
+    )
+}
+
+fn operator_command_label(command: &OperatorCommand) -> String {
+    match command {
+        OperatorCommand::Action(action) => action_label(action),
+        OperatorCommand::Stop => "Stop".to_string(),
     }
 }
 

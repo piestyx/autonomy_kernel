@@ -12,6 +12,7 @@ WP16 backs the scenario list with deterministic registry manifests and adds mani
 WP17 adds deterministic operator reports as concise markdown or line-based summaries derived from existing scenario evidence.
 WP19 prepares the CLI documentation for a V1 candidate tag without changing command semantics.
 WP20 adds bounded deterministic continuous-run commands.
+WP21 adds deterministic delayed-command latency-run commands.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -76,6 +77,13 @@ cargo run -p autonomy-cli -- list-continuous-runs
 cargo run -p autonomy-cli -- run-continuous continuous-mining 10
 ```
 
+List and run deterministic latency models:
+
+```bash
+cargo run -p autonomy-cli -- list-latency-runs
+cargo run -p autonomy-cli -- run-latency latency-manual-mining 10 3
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -111,6 +119,10 @@ summary, notable boundary events, and acceptance criteria.
 Continuous run output is deterministic and reports run name, status, attempted and completed steps,
 stop reason, replay verification, objective satisfaction, event count, final tick, and capsule
 fingerprint.
+
+Latency run output is deterministic and reports run name, max steps, latency ticks, submitted and
+applied command counts, pending command count, replay verification, objective satisfaction, event
+count, final tick, stop reason, and capsule fingerprint.
 
 ## Output Determinism
 
@@ -199,6 +211,8 @@ The current exit code mapping is:
 6 = verification failed
 7 = manifest validation failed
 8 = operator report failed
+9 = continuous run failed
+10 = latency run failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.
@@ -215,7 +229,7 @@ The CLI does not:
 - Verify arbitrary imported evidence files.
 - Load arbitrary scenario manifests.
 - Persist operator reports to files by default.
-- Add latency modelling or continuous-run persistence.
+- Add real-time latency, networking-backed command delivery, or continuous-run persistence.
 - Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.
 - Call live LLM providers.

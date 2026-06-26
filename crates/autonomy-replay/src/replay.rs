@@ -119,7 +119,9 @@ pub fn replay_events(
         validate_event_id(event.id, previous_id)?;
 
         match &event.kind {
-            EventKind::ProposalReceived { .. }
+            EventKind::CommandSubmitted { .. }
+            | EventKind::CommandApplied { .. }
+            | EventKind::ProposalReceived { .. }
             | EventKind::ProposalParsed { .. }
             | EventKind::ProposalAccepted { .. }
             | EventKind::ProposalRejected { .. }

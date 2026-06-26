@@ -7,6 +7,7 @@ use autonomy_sim::{
 
 use crate::{
     artifact::{build_causal_artifact, export_artifact_lines},
+    command_latency::{CommandSource, DelayedCommand, OperatorCommand},
     event_log::{EventEnvelope, EventKind},
     scenario::{
         run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_scheduled_mining,
@@ -376,6 +377,14 @@ fn run_known_scenario(scenario_name: &str) -> Result<ScenarioRun, ScenarioError>
 
 fn push_event_kind_lines(output: &mut String, kind: &EventKind) {
     match kind {
+        EventKind::CommandSubmitted { command } => {
+            output.push_str("CommandSubmitted|");
+            output.push_str(&delayed_command_label(command));
+        }
+        EventKind::CommandApplied { command } => {
+            output.push_str("CommandApplied|");
+            output.push_str(&delayed_command_label(command));
+        }
         EventKind::ProposalReceived { text } => {
             output.push_str("ProposalReceived|text_fp=");
             output.push_str(&fingerprint_lines(text).to_string());
@@ -548,6 +557,28 @@ fn parsed_proposal_label(proposal: &ParsedProposal) -> String {
         proposal.storage_id.value(),
         proposal.mine_quantity.value()
     )
+}
+
+fn delayed_command_label(command: &DelayedCommand) -> String {
+    format!(
+        "id={}|submitted_at={}|eligible_at={}|source={}|command={}",
+        command.id.value(),
+        command.submitted_at_tick.value(),
+        command.eligible_at_tick.value(),
+        command_source_label(command.source),
+        operator_command_label(&command.command)
+    )
+}
+
+fn command_source_label(source: CommandSource) -> &'static str {
+    source.label()
+}
+
+fn operator_command_label(command: &OperatorCommand) -> String {
+    match command {
+        OperatorCommand::Action(action) => action_label(action),
+        OperatorCommand::Stop => "Stop".to_string(),
+    }
 }
 
 fn proposal_rejection_label(rejection: &ProposalRejection) -> String {

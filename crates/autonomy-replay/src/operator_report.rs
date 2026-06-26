@@ -561,7 +561,9 @@ fn notable_event_from_event(event: &EventEnvelope) -> Option<OperatorNotableEven
                 resulting_tick.value()
             ),
         )),
-        EventKind::ProposalReceived { .. }
+        EventKind::CommandSubmitted { .. }
+        | EventKind::CommandApplied { .. }
+        | EventKind::ProposalReceived { .. }
         | EventKind::ProposalParsed { .. }
         | EventKind::ObjectiveAccepted { .. }
         | EventKind::DecisionEmitted { .. }

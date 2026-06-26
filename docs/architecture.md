@@ -37,6 +37,9 @@ BEAM Adapter -> Rust CLI -> Kernel Scenarios / Evidence Artifacts
 
 Continuous:
 Continuous Driver -> Scheduler -> Policy Gate -> Reducer / Event Log
+
+Latency:
+Delayed Command Queue -> Policy Gate -> Reducer / Event Log
 ```
 
 ## Authority Model
@@ -133,8 +136,8 @@ policy, proposal, replay, or artifact logic.
   proposals, objectives, tasks, assignments, scheduler, and scenario
   construction helpers.
 - `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
-  capsules, verification, manifests, operator reports, continuous runs, and
-  scenario runners.
+  capsules, verification, manifests, operator reports, continuous runs,
+  delayed-command latency runs, and scenario runners.
 - `autonomy-cli`: deterministic process boundary for known scenario execution and
   evidence export.
 
@@ -161,4 +164,5 @@ V1 is intentionally narrow:
 - no cryptographic signing or tamper-proof audit;
 - no broad natural-language planning;
 - no general scheduler, planner, or constraint engine.
-- no latency model, stochastic environment, or competing-world simulation.
+- no real-time latency model, stochastic environment, competing-world
+  simulation, or autonomy-vs-manual comparison layer.

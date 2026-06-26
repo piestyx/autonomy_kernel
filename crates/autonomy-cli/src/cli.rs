@@ -5,20 +5,22 @@ use autonomy_core::Tick;
 use autonomy_replay::{
     build_causal_artifact, build_operator_report, export_artifact_lines, export_artifact_text,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
-    export_run_capsule_text, run_capsule_for_scenario, run_continuous, run_mining_bootstrap,
-    run_policy_gate, run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery,
-    scenario_manifest, supported_continuous_run_names, supported_scenario_names,
-    validate_scenario_against_manifest, verify_scenario_evidence, ContinuousRunConfig,
-    ContinuousRunError, ContinuousRunResult, OperatorReport, OperatorReportError, ScenarioError,
-    ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
-    VerificationError, VerificationReport,
+    export_run_capsule_text, run_capsule_for_scenario, run_continuous, run_latency,
+    run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_scheduled_mining,
+    run_worker_failure_recovery, scenario_manifest, supported_continuous_run_names,
+    supported_latency_run_names, supported_scenario_names, validate_scenario_against_manifest,
+    verify_scenario_evidence, ContinuousRunConfig, ContinuousRunError, ContinuousRunResult,
+    LatencyRunConfig, LatencyRunError, LatencyRunResult, OperatorReport, OperatorReportError,
+    ScenarioError, ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError,
+    ScenarioRun, VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
 use crate::output::{
     render_artifact_export, render_continuous_run_list, render_continuous_run_result,
-    render_scenario_list, render_scenario_manifest, render_scenario_manifest_validation,
-    render_scenario_summary, render_verification_report,
+    render_latency_run_list, render_latency_run_result, render_scenario_list,
+    render_scenario_manifest, render_scenario_manifest_validation, render_scenario_summary,
+    render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -31,6 +33,7 @@ pub const EXIT_VERIFICATION_FAILED: i32 = 6;
 pub const EXIT_MANIFEST_VALIDATION_FAILED: i32 = 7;
 pub const EXIT_OPERATOR_REPORT_FAILED: i32 = 8;
 pub const EXIT_CONTINUOUS_RUN_FAILED: i32 = 9;
+pub const EXIT_LATENCY_RUN_FAILED: i32 = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -119,6 +122,8 @@ pub enum CliError {
     OperatorReportFailed { scenario: String, reason: String },
     UnsupportedContinuousRun(String),
     InvalidMaxSteps(String),
+    UnsupportedLatencyRun(String),
+    InvalidLatencyTicks(String),
 }
 
 impl CliError {
@@ -138,6 +143,9 @@ impl CliError {
             }
             Self::UnsupportedContinuousRun(_) | Self::InvalidMaxSteps(_) => {
                 EXIT_CONTINUOUS_RUN_FAILED
+            }
+            Self::UnsupportedLatencyRun(_) | Self::InvalidLatencyTicks(_) => {
+                EXIT_LATENCY_RUN_FAILED
             }
         }
     }
@@ -188,6 +196,8 @@ impl fmt::Display for CliError {
                 write!(f, "unsupported continuous run '{name}'")
             }
             Self::InvalidMaxSteps(value) => write!(f, "invalid max steps '{value}'"),
+            Self::UnsupportedLatencyRun(name) => write!(f, "unsupported latency run '{name}'"),
+            Self::InvalidLatencyTicks(value) => write!(f, "invalid latency ticks '{value}'"),
         }
     }
 }
@@ -202,14 +212,23 @@ pub fn list_continuous_runs() -> &'static [&'static str] {
     supported_continuous_run_names()
 }
 
+pub fn list_latency_runs() -> &'static [&'static str] {
+    supported_latency_run_names()
+}
+
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
     let args: Vec<&str> = args.into_iter().collect();
     match args.as_slice() {
         ["list-scenarios"] => Ok(render_scenario_list(list_scenarios())),
         ["list-continuous-runs"] => Ok(render_continuous_run_list(list_continuous_runs())),
+        ["list-latency-runs"] => Ok(render_latency_run_list(list_latency_runs())),
         ["run-continuous", name, max_steps] => {
             let result = run_cli_continuous(name, max_steps)?;
             Ok(render_continuous_run_result(&result))
+        }
+        ["run-latency", name, max_steps, latency_ticks] => {
+            let result = run_cli_latency(name, max_steps, latency_ticks)?;
+            Ok(render_latency_run_result(&result))
         }
         ["run-scenario", name] => {
             let summary = run_cli_scenario(name)?;
@@ -243,7 +262,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, list-continuous-runs, run-continuous <continuous-run-name> <max-steps>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-scenarios, list-continuous-runs, list-latency-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -276,6 +295,33 @@ pub fn run_cli_continuous(name: &str, max_steps: &str) -> Result<ContinuousRunRe
         ContinuousRunError::UnsupportedContinuousRun(name) => {
             CliError::UnsupportedContinuousRun(name)
         }
+    })
+}
+
+pub fn run_cli_latency(
+    name: &str,
+    max_steps: &str,
+    latency_ticks: &str,
+) -> Result<LatencyRunResult, CliError> {
+    if !list_latency_runs().contains(&name) {
+        return Err(CliError::UnsupportedLatencyRun(name.to_string()));
+    }
+
+    let max_steps = max_steps
+        .parse::<u32>()
+        .map_err(|_| CliError::InvalidMaxSteps(max_steps.to_string()))?;
+    let latency_ticks = latency_ticks
+        .parse::<u64>()
+        .map_err(|_| CliError::InvalidLatencyTicks(latency_ticks.to_string()))?;
+
+    run_latency(LatencyRunConfig {
+        scenario_name: "latency-manual-mining",
+        max_steps,
+        latency_ticks,
+        stop_when_objective_satisfied: true,
+    })
+    .map_err(|error| match error {
+        LatencyRunError::UnsupportedLatencyRun(name) => CliError::UnsupportedLatencyRun(name),
     })
 }
 
@@ -533,6 +579,13 @@ mod tests {
     }
 
     #[test]
+    fn list_latency_runs_output_is_stable() {
+        let output = run_cli(["list-latency-runs"]).expect("list should succeed");
+
+        assert_eq!(output, "supported_latency_runs:\n- latency-manual-mining\n");
+    }
+
+    #[test]
     fn run_continuous_output_is_deterministic() {
         let first = run_cli(["run-continuous", "continuous-mining", "10"])
             .expect("continuous run should succeed");
@@ -565,6 +618,45 @@ mod tests {
         assert_eq!(
             run_cli(["run-continuous", "continuous-mining", "ten"]),
             Err(CliError::InvalidMaxSteps("ten".to_string()))
+        );
+    }
+
+    #[test]
+    fn run_latency_output_is_deterministic() {
+        let first = run_cli(["run-latency", "latency-manual-mining", "10", "3"])
+            .expect("latency run should succeed");
+        let second = run_cli(["run-latency", "latency-manual-mining", "10", "3"])
+            .expect("latency run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("latency_run: latency-manual-mining\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("max_steps: 10\n"));
+        assert!(first.contains("latency_ticks: 3\n"));
+        assert!(first.contains("commands_submitted: 6\n"));
+        assert!(first.contains("commands_applied: 6\n"));
+        assert!(first.contains("commands_pending: 0\n"));
+        assert!(first.contains("replay_verified: true\n"));
+        assert!(first.contains("objective_satisfied: true\n"));
+        assert!(first.contains("events: 40\n"));
+        assert!(first.contains("final_tick: 9\n"));
+        assert!(first.contains("stop_reason: objective_satisfied\n"));
+        assert!(first.contains("capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn unsupported_latency_run_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-latency", "missing", "10", "3"]),
+            Err(CliError::UnsupportedLatencyRun("missing".to_string()))
+        );
+    }
+
+    #[test]
+    fn invalid_latency_ticks_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-latency", "latency-manual-mining", "10", "three"]),
+            Err(CliError::InvalidLatencyTicks("three".to_string()))
         );
     }
 

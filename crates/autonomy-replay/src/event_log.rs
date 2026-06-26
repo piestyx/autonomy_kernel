@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use crate::command_latency::DelayedCommand;
 use autonomy_core::{AssignmentId, EventId, SimError, Tick, WorkerId};
 use autonomy_sim::{
     apply_action, parse_proposal_text, schedule_next_action, validate_action_policy,
@@ -18,6 +19,12 @@ pub struct EventEnvelope {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EventKind {
+    CommandSubmitted {
+        command: DelayedCommand,
+    },
+    CommandApplied {
+        command: DelayedCommand,
+    },
     ProposalReceived {
         text: String,
     },
@@ -89,7 +96,9 @@ impl EventKind {
             | Self::ActionRejected { context, .. }
             | Self::PolicyAccepted { context, .. }
             | Self::PolicyRejected { context, .. } => context.assignment_id,
-            Self::ObjectiveAccepted { .. }
+            Self::CommandSubmitted { .. }
+            | Self::CommandApplied { .. }
+            | Self::ObjectiveAccepted { .. }
             | Self::ProposalReceived { .. }
             | Self::ProposalParsed { .. }
             | Self::ProposalAccepted { .. }
@@ -328,6 +337,22 @@ pub fn record_task_assigned(
 
 pub fn record_proposal_text(log: &mut EventLog, tick: Tick, text: String) -> EventEnvelope {
     log.append(tick, EventKind::ProposalReceived { text })
+}
+
+pub fn record_command_submitted(
+    log: &mut EventLog,
+    tick: Tick,
+    command: DelayedCommand,
+) -> EventEnvelope {
+    log.append(tick, EventKind::CommandSubmitted { command })
+}
+
+pub fn record_command_applied(
+    log: &mut EventLog,
+    tick: Tick,
+    command: DelayedCommand,
+) -> EventEnvelope {
+    log.append(tick, EventKind::CommandApplied { command })
 }
 
 pub fn record_proposal_parsed(

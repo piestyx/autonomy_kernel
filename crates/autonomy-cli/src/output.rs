@@ -1,6 +1,6 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
-    export_verification_report_text, ContinuousRunResult, ScenarioManifest,
+    export_verification_report_text, ContinuousRunResult, LatencyRunResult, ScenarioManifest,
     ScenarioManifestValidation, VerificationReport,
 };
 
@@ -18,6 +18,16 @@ pub fn render_scenario_list(scenarios: &[&str]) -> String {
 
 pub fn render_continuous_run_list(runs: &[&str]) -> String {
     let mut output = String::from("supported_continuous_runs:\n");
+    for run in runs {
+        output.push_str("- ");
+        output.push_str(run);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn render_latency_run_list(runs: &[&str]) -> String {
+    let mut output = String::from("supported_latency_runs:\n");
     for run in runs {
         output.push_str("- ");
         output.push_str(run);
@@ -54,6 +64,50 @@ pub fn render_continuous_run_result(result: &ContinuousRunResult) -> String {
     output.push('\n');
     output.push_str("final_tick: ");
     output.push_str(&result.final_tick.to_string());
+    output.push('\n');
+    output.push_str("capsule_fingerprint: ");
+    output.push_str(&result.capsule_fingerprint);
+    output.push('\n');
+    output
+}
+
+pub fn render_latency_run_result(result: &LatencyRunResult) -> String {
+    let mut output = String::new();
+    output.push_str("latency_run: ");
+    output.push_str(&result.scenario_name);
+    output.push('\n');
+    output.push_str("status: ");
+    output.push_str(result.status.label());
+    output.push('\n');
+    output.push_str("max_steps: ");
+    output.push_str(&result.max_steps.to_string());
+    output.push('\n');
+    output.push_str("latency_ticks: ");
+    output.push_str(&result.latency_ticks.to_string());
+    output.push('\n');
+    output.push_str("commands_submitted: ");
+    output.push_str(&result.commands_submitted.to_string());
+    output.push('\n');
+    output.push_str("commands_applied: ");
+    output.push_str(&result.commands_applied.to_string());
+    output.push('\n');
+    output.push_str("commands_pending: ");
+    output.push_str(&result.commands_pending.to_string());
+    output.push('\n');
+    output.push_str("replay_verified: ");
+    output.push_str(bool_label(result.replay_verified));
+    output.push('\n');
+    output.push_str("objective_satisfied: ");
+    output.push_str(bool_label(result.objective_satisfied));
+    output.push('\n');
+    output.push_str("events: ");
+    output.push_str(&result.event_count.to_string());
+    output.push('\n');
+    output.push_str("final_tick: ");
+    output.push_str(&result.final_tick.to_string());
+    output.push('\n');
+    output.push_str("stop_reason: ");
+    output.push_str(result.stop_reason.label());
     output.push('\n');
     output.push_str("capsule_fingerprint: ");
     output.push_str(&result.capsule_fingerprint);
@@ -118,7 +172,10 @@ mod tests {
 
     use crate::{
         cli::{CliError, CliScenarioSummary},
-        output::{render_continuous_run_list, render_error, render_scenario_summary},
+        output::{
+            render_continuous_run_list, render_error, render_latency_run_list,
+            render_scenario_summary,
+        },
     };
 
     #[test]
@@ -150,6 +207,14 @@ mod tests {
         assert_eq!(
             render_continuous_run_list(&["continuous-mining"]),
             "supported_continuous_runs:\n- continuous-mining\n"
+        );
+    }
+
+    #[test]
+    fn latency_run_list_output_is_stable() {
+        assert_eq!(
+            render_latency_run_list(&["latency-manual-mining"]),
+            "supported_latency_runs:\n- latency-manual-mining\n"
         );
     }
 }

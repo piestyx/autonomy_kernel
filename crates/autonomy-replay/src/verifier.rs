@@ -450,6 +450,7 @@ pub fn verify_event_stream(events: &[EventEnvelope]) -> Vec<VerificationFailure>
         previous_id = Some(event.id);
 
         match &event.kind {
+            EventKind::CommandSubmitted { .. } | EventKind::CommandApplied { .. } => {}
             EventKind::ObjectiveAccepted { objective } => {
                 known_objectives.insert(objective.id);
             }
@@ -802,6 +803,7 @@ fn matches_action_request(
 fn next_executable_work_event(events: &[EventEnvelope], start: usize) -> Option<&EventEnvelope> {
     for event in &events[start..] {
         match event.kind {
+            EventKind::CommandSubmitted { .. } | EventKind::CommandApplied { .. } => {}
             EventKind::ProposalReceived { .. } => return None,
             EventKind::ObjectiveAccepted { .. }
             | EventKind::DecisionEmitted { .. }

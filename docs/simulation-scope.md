@@ -40,6 +40,10 @@ WP20 adds `continuous-mining`, a bounded deterministic run that repeats schedule
 mine/deposit assignments until the objective is satisfied or a configured max step count is
 reached.
 
+WP21 adds `latency-manual-mining`, a deterministic delayed-command run. It submits operator
+commands into a tick-based latency queue, advances time through deterministic waits, applies
+commands only once eligible, and verifies replay of the resulting evidence.
+
 ## Included in V1
 
 V1 includes:
@@ -67,6 +71,7 @@ V1 includes:
 - Controlled BEAM-to-Rust CLI invocation for allowlisted scenario and artifact requests.
 - Deterministic run capsules, fingerprints, verification reports, scenario manifests, and operator reports.
 - Bounded deterministic continuous-mining run loop.
+- Deterministic delayed-command latency queue and latency-manual-mining run.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -93,7 +98,7 @@ V1 excludes:
 - CLI networking, persistence, interactive UI, or dynamic scenario loading.
 - Release, deployment, Docker, publishing, or coverage automation.
 - Cryptographic signing, tamper-proofing, or real-world safety certification.
-- Stochastic environments, latency modelling, competing worlds, or real-time scheduling.
+- Stochastic environments, real-time latency, competing worlds, or real-time scheduling.
 
 ## Initial Scenario Shape
 
@@ -120,6 +125,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Allowlisted BEAM-to-Rust CLI process invocation.
 - Run capsule, verification, manifest, and operator report generation.
 - Bounded continuous-run execution for repeated deterministic scheduler/policy/action cycles.
+- Tick-based delayed command eligibility for manual/operator command modelling.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.
