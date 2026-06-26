@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::command_latency::DelayedCommand;
+use crate::{command_latency::DelayedCommand, risk::RiskAssessment, telemetry::TelemetryUpdate};
 use autonomy_core::{AssignmentId, EventId, SimError, Tick, WorkerId};
 use autonomy_sim::{
     apply_action, parse_proposal_text, schedule_next_action, validate_action_policy,
@@ -24,6 +24,17 @@ pub enum EventKind {
     },
     CommandApplied {
         command: DelayedCommand,
+    },
+    TelemetryUpdated {
+        update: TelemetryUpdate,
+    },
+    RiskAssessed {
+        action: WorkerAction,
+        assessment: RiskAssessment,
+    },
+    RiskBlockedAction {
+        action: WorkerAction,
+        assessment: RiskAssessment,
     },
     ProposalReceived {
         text: String,
@@ -98,6 +109,9 @@ impl EventKind {
             | Self::PolicyRejected { context, .. } => context.assignment_id,
             Self::CommandSubmitted { .. }
             | Self::CommandApplied { .. }
+            | Self::TelemetryUpdated { .. }
+            | Self::RiskAssessed { .. }
+            | Self::RiskBlockedAction { .. }
             | Self::ObjectiveAccepted { .. }
             | Self::ProposalReceived { .. }
             | Self::ProposalParsed { .. }
@@ -353,6 +367,32 @@ pub fn record_command_applied(
     command: DelayedCommand,
 ) -> EventEnvelope {
     log.append(tick, EventKind::CommandApplied { command })
+}
+
+pub fn record_telemetry_updated(
+    log: &mut EventLog,
+    tick: Tick,
+    update: TelemetryUpdate,
+) -> EventEnvelope {
+    log.append(tick, EventKind::TelemetryUpdated { update })
+}
+
+pub fn record_risk_assessed(
+    log: &mut EventLog,
+    tick: Tick,
+    action: WorkerAction,
+    assessment: RiskAssessment,
+) -> EventEnvelope {
+    log.append(tick, EventKind::RiskAssessed { action, assessment })
+}
+
+pub fn record_risk_blocked_action(
+    log: &mut EventLog,
+    tick: Tick,
+    action: WorkerAction,
+    assessment: RiskAssessment,
+) -> EventEnvelope {
+    log.append(tick, EventKind::RiskBlockedAction { action, assessment })
 }
 
 pub fn record_proposal_parsed(

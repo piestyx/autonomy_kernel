@@ -17,9 +17,10 @@ kernel produce a repeatable multi-step run with verifiable evidence?
 
 The loop is a foundation for later latency and comparative-control
 demonstrations. WP21 adds a separate delayed-command latency path on top of the
-same evidence spine. Continuous runs themselves still do not add stochastic
-behavior, real-time scheduling, networking, persistence, or an intelligence
-layer.
+same evidence spine. WP22 adds a separate telemetry/risk path that can block an
+action before reducer mutation when deterministic conditions shift. Continuous
+runs themselves still do not add stochastic behavior, real-time scheduling,
+networking, persistence, or an intelligence layer.
 
 ## Continuous Mining
 
@@ -109,6 +110,7 @@ Continuous runs do not add:
 - a planner;
 - a live LLM/provider integration;
 - stochastic environment behavior;
+- telemetry/risk assessment;
 - competing worlds;
 - real-time scheduling;
 - persistence;

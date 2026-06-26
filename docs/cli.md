@@ -13,6 +13,7 @@ WP17 adds deterministic operator reports as concise markdown or line-based summa
 WP19 prepares the CLI documentation for a V1 candidate tag without changing command semantics.
 WP20 adds bounded deterministic continuous-run commands.
 WP21 adds deterministic delayed-command latency-run commands.
+WP22 adds deterministic telemetry/risk-run commands.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -84,6 +85,13 @@ cargo run -p autonomy-cli -- list-latency-runs
 cargo run -p autonomy-cli -- run-latency latency-manual-mining 10 3
 ```
 
+List and run deterministic telemetry/risk models:
+
+```bash
+cargo run -p autonomy-cli -- list-risk-runs
+cargo run -p autonomy-cli -- run-risk risk-shift-mining 10
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -123,6 +131,10 @@ fingerprint.
 Latency run output is deterministic and reports run name, max steps, latency ticks, submitted and
 applied command counts, pending command count, replay verification, objective satisfaction, event
 count, final tick, stop reason, and capsule fingerprint.
+
+Risk run output is deterministic and reports run name, max steps, telemetry update count, risk
+assessment count, risk block count, replay verification, objective satisfaction, event count, final
+tick, stop reason, and capsule fingerprint.
 
 ## Output Determinism
 

@@ -5,6 +5,8 @@ WP13 adds deterministic run capsules for known Autonomy Kernel scenarios.
 WP15 adds deterministic evidence verification over those capsules and their source evidence.
 WP16 adds scenario manifests that store the expected capsule fingerprint for each known scenario.
 WP17 adds operator reports that include capsule fingerprints and compact capsule-derived summaries.
+WP22 telemetry/risk runs can also build capsules from their deterministic event streams, including
+telemetry and risk audit event labels.
 
 A run capsule is an inspectable proof bundle for one scenario execution. It packages compact scenario evidence into deterministic text without changing execution semantics.
 
@@ -83,6 +85,8 @@ The event summary includes:
 - Recovery event count.
 
 The summary preserves the event stream as the source of truth while giving reviewers a compact index of what happened.
+Telemetry/risk events are represented in the canonical event stream and causal artifact sections
+rather than added to the fixed scenario event summary schema.
 
 ## Export Formats
 

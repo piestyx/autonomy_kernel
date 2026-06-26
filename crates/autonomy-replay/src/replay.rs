@@ -121,6 +121,9 @@ pub fn replay_events(
         match &event.kind {
             EventKind::CommandSubmitted { .. }
             | EventKind::CommandApplied { .. }
+            | EventKind::TelemetryUpdated { .. }
+            | EventKind::RiskAssessed { .. }
+            | EventKind::RiskBlockedAction { .. }
             | EventKind::ProposalReceived { .. }
             | EventKind::ProposalParsed { .. }
             | EventKind::ProposalAccepted { .. }

@@ -48,6 +48,7 @@ human operator:
 - Scheduler decisions.
 - Policy rejections.
 - Proposal accepted and rejected events.
+- Telemetry updates and risk-blocked actions where those events are present.
 - Failure and recovery lifecycle events.
 - Reducer action rejections.
 - Applied actions and resulting ticks.

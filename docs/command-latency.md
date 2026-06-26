@@ -15,8 +15,9 @@ number of ticks, and still produce deterministic replayable evidence?
 ```
 
 This prepares the project for later manual-vs-autonomy comparison work. It does
-not implement networking, real-time delay, telemetry, competing worlds, or
-intelligence-driven intervention.
+not implement networking, real-time delay, competing worlds, or
+intelligence-driven intervention. WP22 adds deterministic telemetry/risk as a
+separate model; latency itself remains a tick-based command eligibility layer.
 
 ## Tick-Based Delay
 
@@ -117,5 +118,5 @@ The deterministic latency model does not add:
 - live operator transport;
 - autonomous replanning;
 - competing-world simulation;
-- telemetry or risk scoring;
+- stochastic telemetry or risk scoring;
 - persistence or UI.

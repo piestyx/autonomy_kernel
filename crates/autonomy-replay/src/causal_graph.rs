@@ -10,6 +10,8 @@ use autonomy_sim::{
 use crate::{
     command_latency::{DelayedCommand, DelayedCommandId, OperatorCommand},
     event_log::{EventEnvelope, EventKind},
+    risk::{RiskAssessment, RiskReason},
+    telemetry::{PowerMargin, TelemetryUpdate, TerrainStability},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,6 +62,8 @@ pub enum CausalNodeKind {
     Proposal,
     ProposalAccepted,
     ProposalRejected,
+    Telemetry,
+    Risk,
     Objective,
     Decision,
     Task,
@@ -111,6 +115,13 @@ pub fn build_causal_graph(events: &[EventEnvelope], replay_verified: bool) -> Ca
             }
             EventKind::ProposalRejected { rejection } => {
                 builder.add_proposal_rejected(event, rejection)
+            }
+            EventKind::TelemetryUpdated { update } => builder.add_telemetry_updated(event, *update),
+            EventKind::RiskAssessed { action, assessment } => {
+                builder.add_risk_assessed(event, action, assessment)
+            }
+            EventKind::RiskBlockedAction { action, assessment } => {
+                builder.add_risk_blocked_action(event, action, assessment)
             }
             EventKind::ObjectiveAccepted { objective } => builder.add_objective(event, objective),
             EventKind::DecisionEmitted { decision } => builder.add_decision(event, decision),
@@ -246,6 +257,8 @@ pub fn node_kind_name(kind: CausalNodeKind) -> &'static str {
         CausalNodeKind::Proposal => "Proposal",
         CausalNodeKind::ProposalAccepted => "ProposalAccepted",
         CausalNodeKind::ProposalRejected => "ProposalRejected",
+        CausalNodeKind::Telemetry => "Telemetry",
+        CausalNodeKind::Risk => "Risk",
         CausalNodeKind::Objective => "Objective",
         CausalNodeKind::Decision => "Decision",
         CausalNodeKind::Task => "Task",
@@ -291,6 +304,7 @@ struct GraphBuilder {
     latest_unassigned_command: Option<CausalNodeId>,
     latest_proposal_received: Option<CausalNodeId>,
     latest_proposal_parsed: Option<CausalNodeId>,
+    latest_risk_assessment: Option<CausalNodeId>,
     pending_proposal_accepted: Option<CausalNodeId>,
     pending_failure: Option<PendingWorkerEvent>,
     pending_recovery: Option<PendingWorkerEvent>,
@@ -315,6 +329,7 @@ impl GraphBuilder {
             latest_unassigned_command: None,
             latest_proposal_received: None,
             latest_proposal_parsed: None,
+            latest_risk_assessment: None,
             pending_proposal_accepted: None,
             pending_failure: None,
             pending_recovery: None,
@@ -408,6 +423,55 @@ impl GraphBuilder {
             self.add_edge(parsed, node_id, CausalEdgeKind::Emitted);
         } else if let Some(received) = self.latest_proposal_received {
             self.add_edge(received, node_id, CausalEdgeKind::Emitted);
+        }
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_telemetry_updated(&mut self, event: &EventEnvelope, update: TelemetryUpdate) {
+        let node_id = self.add_node(
+            CausalNodeKind::Telemetry,
+            format!("TelemetryUpdated {}", telemetry_update_label(update)),
+            Some(event.id),
+        );
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_risk_assessed(
+        &mut self,
+        event: &EventEnvelope,
+        action: &WorkerAction,
+        assessment: &RiskAssessment,
+    ) {
+        let node_id = self.add_node(
+            CausalNodeKind::Risk,
+            format!(
+                "RiskAssessed {} {}",
+                action_label(action),
+                risk_assessment_label(assessment)
+            ),
+            Some(event.id),
+        );
+        self.latest_risk_assessment = Some(node_id);
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_risk_blocked_action(
+        &mut self,
+        event: &EventEnvelope,
+        action: &WorkerAction,
+        assessment: &RiskAssessment,
+    ) {
+        let node_id = self.add_node(
+            CausalNodeKind::Rejection,
+            format!(
+                "RiskBlockedAction {} {}",
+                action_label(action),
+                risk_assessment_label(assessment)
+            ),
+            Some(event.id),
+        );
+        if let Some(risk) = self.latest_risk_assessment.take() {
+            self.add_edge(risk, node_id, CausalEdgeKind::RejectedAction);
         }
         self.last_relevant_node = Some(node_id);
     }
@@ -678,6 +742,47 @@ fn operator_command_label(command: &OperatorCommand) -> String {
         OperatorCommand::Action(action) => action_label(action),
         OperatorCommand::Stop => "Stop".to_string(),
     }
+}
+
+fn telemetry_update_label(update: TelemetryUpdate) -> String {
+    match update {
+        TelemetryUpdate::TerrainStability { tick, value } => format!(
+            "TerrainStability tick={} value={}",
+            tick.value(),
+            terrain_stability_label(value)
+        ),
+        TelemetryUpdate::PowerMargin { tick, value } => format!(
+            "PowerMargin tick={} value={}",
+            tick.value(),
+            power_margin_label(value)
+        ),
+    }
+}
+
+fn terrain_stability_label(value: TerrainStability) -> &'static str {
+    value.label()
+}
+
+fn power_margin_label(value: PowerMargin) -> &'static str {
+    value.label()
+}
+
+fn risk_assessment_label(assessment: &RiskAssessment) -> String {
+    let reasons = if assessment.reasons.is_empty() {
+        "none".to_string()
+    } else {
+        assessment
+            .reasons
+            .iter()
+            .map(|reason| risk_reason_label(*reason))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    format!("level={} reasons={reasons}", assessment.level.label())
+}
+
+fn risk_reason_label(reason: RiskReason) -> &'static str {
+    reason.label()
 }
 
 fn decision_label(decision: &Decision) -> String {

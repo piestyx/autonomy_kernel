@@ -6,21 +6,22 @@ use autonomy_replay::{
     build_causal_artifact, build_operator_report, export_artifact_lines, export_artifact_text,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
     export_run_capsule_text, run_capsule_for_scenario, run_continuous, run_latency,
-    run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_scheduled_mining,
+    run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_risk, run_scheduled_mining,
     run_worker_failure_recovery, scenario_manifest, supported_continuous_run_names,
-    supported_latency_run_names, supported_scenario_names, validate_scenario_against_manifest,
-    verify_scenario_evidence, ContinuousRunConfig, ContinuousRunError, ContinuousRunResult,
-    LatencyRunConfig, LatencyRunError, LatencyRunResult, OperatorReport, OperatorReportError,
-    ScenarioError, ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError,
-    ScenarioRun, VerificationError, VerificationReport,
+    supported_latency_run_names, supported_risk_run_names, supported_scenario_names,
+    validate_scenario_against_manifest, verify_scenario_evidence, ContinuousRunConfig,
+    ContinuousRunError, ContinuousRunResult, LatencyRunConfig, LatencyRunError, LatencyRunResult,
+    OperatorReport, OperatorReportError, RiskRunConfig, RiskRunError, RiskRunResult, ScenarioError,
+    ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
+    VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
 use crate::output::{
     render_artifact_export, render_continuous_run_list, render_continuous_run_result,
-    render_latency_run_list, render_latency_run_result, render_scenario_list,
-    render_scenario_manifest, render_scenario_manifest_validation, render_scenario_summary,
-    render_verification_report,
+    render_latency_run_list, render_latency_run_result, render_risk_run_list,
+    render_risk_run_result, render_scenario_list, render_scenario_manifest,
+    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -34,6 +35,7 @@ pub const EXIT_MANIFEST_VALIDATION_FAILED: i32 = 7;
 pub const EXIT_OPERATOR_REPORT_FAILED: i32 = 8;
 pub const EXIT_CONTINUOUS_RUN_FAILED: i32 = 9;
 pub const EXIT_LATENCY_RUN_FAILED: i32 = 10;
+pub const EXIT_RISK_RUN_FAILED: i32 = 11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -124,6 +126,8 @@ pub enum CliError {
     InvalidMaxSteps(String),
     UnsupportedLatencyRun(String),
     InvalidLatencyTicks(String),
+    UnsupportedRiskRun(String),
+    InvalidRiskMaxSteps(String),
 }
 
 impl CliError {
@@ -147,6 +151,7 @@ impl CliError {
             Self::UnsupportedLatencyRun(_) | Self::InvalidLatencyTicks(_) => {
                 EXIT_LATENCY_RUN_FAILED
             }
+            Self::UnsupportedRiskRun(_) | Self::InvalidRiskMaxSteps(_) => EXIT_RISK_RUN_FAILED,
         }
     }
 }
@@ -198,6 +203,8 @@ impl fmt::Display for CliError {
             Self::InvalidMaxSteps(value) => write!(f, "invalid max steps '{value}'"),
             Self::UnsupportedLatencyRun(name) => write!(f, "unsupported latency run '{name}'"),
             Self::InvalidLatencyTicks(value) => write!(f, "invalid latency ticks '{value}'"),
+            Self::UnsupportedRiskRun(name) => write!(f, "unsupported risk run '{name}'"),
+            Self::InvalidRiskMaxSteps(value) => write!(f, "invalid risk max steps '{value}'"),
         }
     }
 }
@@ -216,12 +223,17 @@ pub fn list_latency_runs() -> &'static [&'static str] {
     supported_latency_run_names()
 }
 
+pub fn list_risk_runs() -> &'static [&'static str] {
+    supported_risk_run_names()
+}
+
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
     let args: Vec<&str> = args.into_iter().collect();
     match args.as_slice() {
         ["list-scenarios"] => Ok(render_scenario_list(list_scenarios())),
         ["list-continuous-runs"] => Ok(render_continuous_run_list(list_continuous_runs())),
         ["list-latency-runs"] => Ok(render_latency_run_list(list_latency_runs())),
+        ["list-risk-runs"] => Ok(render_risk_run_list(list_risk_runs())),
         ["run-continuous", name, max_steps] => {
             let result = run_cli_continuous(name, max_steps)?;
             Ok(render_continuous_run_result(&result))
@@ -229,6 +241,10 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["run-latency", name, max_steps, latency_ticks] => {
             let result = run_cli_latency(name, max_steps, latency_ticks)?;
             Ok(render_latency_run_result(&result))
+        }
+        ["run-risk", name, max_steps] => {
+            let result = run_cli_risk(name, max_steps)?;
+            Ok(render_risk_run_result(&result))
         }
         ["run-scenario", name] => {
             let summary = run_cli_scenario(name)?;
@@ -262,7 +278,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, list-continuous-runs, list-latency-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -322,6 +338,24 @@ pub fn run_cli_latency(
     })
     .map_err(|error| match error {
         LatencyRunError::UnsupportedLatencyRun(name) => CliError::UnsupportedLatencyRun(name),
+    })
+}
+
+pub fn run_cli_risk(name: &str, max_steps: &str) -> Result<RiskRunResult, CliError> {
+    if !list_risk_runs().contains(&name) {
+        return Err(CliError::UnsupportedRiskRun(name.to_string()));
+    }
+
+    let max_steps = max_steps
+        .parse::<u32>()
+        .map_err(|_| CliError::InvalidRiskMaxSteps(max_steps.to_string()))?;
+
+    run_risk(RiskRunConfig {
+        scenario_name: "risk-shift-mining",
+        max_steps,
+    })
+    .map_err(|error| match error {
+        RiskRunError::UnsupportedRiskRun(name) => CliError::UnsupportedRiskRun(name),
     })
 }
 
@@ -448,8 +482,8 @@ mod tests {
         validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat, CliError, CliScenario,
         OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
         EXIT_CONTINUOUS_RUN_FAILED, EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED,
-        EXIT_OPERATOR_REPORT_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
-        EXIT_VERIFICATION_FAILED,
+        EXIT_OPERATOR_REPORT_FAILED, EXIT_RISK_RUN_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
+        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -586,6 +620,13 @@ mod tests {
     }
 
     #[test]
+    fn list_risk_runs_output_is_stable() {
+        let output = run_cli(["list-risk-runs"]).expect("list should succeed");
+
+        assert_eq!(output, "supported_risk_runs:\n- risk-shift-mining\n");
+    }
+
+    #[test]
     fn run_continuous_output_is_deterministic() {
         let first = run_cli(["run-continuous", "continuous-mining", "10"])
             .expect("continuous run should succeed");
@@ -657,6 +698,44 @@ mod tests {
         assert_eq!(
             run_cli(["run-latency", "latency-manual-mining", "10", "three"]),
             Err(CliError::InvalidLatencyTicks("three".to_string()))
+        );
+    }
+
+    #[test]
+    fn run_risk_output_is_deterministic() {
+        let first =
+            run_cli(["run-risk", "risk-shift-mining", "10"]).expect("risk run should succeed");
+        let second =
+            run_cli(["run-risk", "risk-shift-mining", "10"]).expect("risk run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("risk_run: risk-shift-mining\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("max_steps: 10\n"));
+        assert!(first.contains("telemetry_updates: 1\n"));
+        assert!(first.contains("risk_assessments: 3\n"));
+        assert!(first.contains("risk_blocks: 1\n"));
+        assert!(first.contains("replay_verified: true\n"));
+        assert!(first.contains("objective_satisfied: false\n"));
+        assert!(first.contains("events: 12\n"));
+        assert!(first.contains("final_tick: 2\n"));
+        assert!(first.contains("stop_reason: risk_blocked\n"));
+        assert!(first.contains("capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn unsupported_risk_run_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-risk", "missing", "10"]),
+            Err(CliError::UnsupportedRiskRun("missing".to_string()))
+        );
+    }
+
+    #[test]
+    fn invalid_risk_max_steps_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-risk", "risk-shift-mining", "ten"]),
+            Err(CliError::InvalidRiskMaxSteps("ten".to_string()))
         );
     }
 
@@ -997,6 +1076,10 @@ mod tests {
             run_cli(["run-continuous", "continuous-mining"]),
             Err(CliError::InvalidUsage(_))
         ));
+        assert!(matches!(
+            run_cli(["run-risk", "risk-shift-mining"]),
+            Err(CliError::InvalidUsage(_))
+        ));
     }
 
     #[test]
@@ -1151,6 +1234,14 @@ mod tests {
         assert_eq!(
             CliError::InvalidMaxSteps("bad".to_string()).exit_code(),
             EXIT_CONTINUOUS_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedRiskRun("bad".to_string()).exit_code(),
+            EXIT_RISK_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::InvalidRiskMaxSteps("bad".to_string()).exit_code(),
+            EXIT_RISK_RUN_FAILED
         );
     }
 }

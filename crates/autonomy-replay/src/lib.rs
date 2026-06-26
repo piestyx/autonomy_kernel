@@ -5,9 +5,11 @@ pub mod continuous_run;
 pub mod event_log;
 pub mod operator_report;
 pub mod replay;
+pub mod risk;
 pub mod run_capsule;
 pub mod scenario;
 pub mod scenario_registry;
+pub mod telemetry;
 pub mod verification;
 pub mod verifier;
 
@@ -34,9 +36,10 @@ pub use event_log::{
     record_action, record_action_with_context, record_action_with_policy, record_command_applied,
     record_command_submitted, record_decision_emitted, record_objective_accepted,
     record_proposal_accepted, record_proposal_parsed, record_proposal_rejected,
-    record_proposal_text, record_scheduled_step, record_task_assigned, record_task_created,
-    record_worker_failure, record_worker_recovery, EventEnvelope, EventKind, EventLog,
-    ExecutionError, ScheduledExecutionError,
+    record_proposal_text, record_risk_assessed, record_risk_blocked_action, record_scheduled_step,
+    record_task_assigned, record_task_created, record_telemetry_updated, record_worker_failure,
+    record_worker_recovery, EventEnvelope, EventKind, EventLog, ExecutionError,
+    ScheduledExecutionError,
 };
 pub use operator_report::{
     build_operator_report, export_operator_report_lines, export_operator_report_markdown,
@@ -44,6 +47,11 @@ pub use operator_report::{
     OperatorReportStatus, OperatorStateSummary,
 };
 pub use replay::{replay_events, ReplayError};
+pub use risk::{
+    assess_action_risk, risk_run_capsule, run_risk, run_risk_shift_mining,
+    supported_risk_run_names, RiskAssessment, RiskLevel, RiskReason, RiskRunConfig, RiskRunError,
+    RiskRunResult, RiskRunStatus, RiskRunStopReason,
+};
 pub use run_capsule::{
     build_run_capsule, export_event_stream_lines, export_event_summary_lines,
     export_run_capsule_lines, export_run_capsule_text, export_state_summary_lines,
@@ -66,6 +74,9 @@ pub use scenario_registry::{
     ScenarioManifest, ScenarioManifestCheck, ScenarioManifestCheckName,
     ScenarioManifestCheckStatus, ScenarioManifestFailure, ScenarioManifestValidation,
     ScenarioRegistryError,
+};
+pub use telemetry::{
+    apply_due_telemetry_updates, PowerMargin, TelemetryState, TelemetryUpdate, TerrainStability,
 };
 pub use verification::verify_replay;
 pub use verifier::{

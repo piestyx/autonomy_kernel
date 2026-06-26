@@ -563,6 +563,9 @@ pub fn verify_event_stream(events: &[EventEnvelope]) -> Vec<VerificationFailure>
             EventKind::ProposalReceived { .. }
             | EventKind::ProposalParsed { .. }
             | EventKind::ProposalAccepted { .. }
+            | EventKind::TelemetryUpdated { .. }
+            | EventKind::RiskAssessed { .. }
+            | EventKind::RiskBlockedAction { .. }
             | EventKind::FailureInjected { .. }
             | EventKind::RecoveryEmitted { .. } => {}
         }
@@ -818,6 +821,9 @@ fn next_executable_work_event(events: &[EventEnvelope], start: usize) -> Option<
             EventKind::ProposalParsed { .. }
             | EventKind::ProposalAccepted { .. }
             | EventKind::ProposalRejected { .. }
+            | EventKind::TelemetryUpdated { .. }
+            | EventKind::RiskAssessed { .. }
+            | EventKind::RiskBlockedAction { .. }
             | EventKind::FailureInjected { .. }
             | EventKind::RecoveryEmitted { .. } => {}
         }

@@ -9,10 +9,12 @@ use crate::{
     artifact::{build_causal_artifact, export_artifact_lines},
     command_latency::{CommandSource, DelayedCommand, OperatorCommand},
     event_log::{EventEnvelope, EventKind},
+    risk::{RiskAssessment, RiskLevel, RiskReason},
     scenario::{
         run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_scheduled_mining,
         run_worker_failure_recovery, ScenarioError, ScenarioRun,
     },
+    telemetry::{PowerMargin, TelemetryUpdate, TerrainStability},
     verification::verify_replay,
 };
 
@@ -385,6 +387,22 @@ fn push_event_kind_lines(output: &mut String, kind: &EventKind) {
             output.push_str("CommandApplied|");
             output.push_str(&delayed_command_label(command));
         }
+        EventKind::TelemetryUpdated { update } => {
+            output.push_str("TelemetryUpdated|");
+            output.push_str(&telemetry_update_label(*update));
+        }
+        EventKind::RiskAssessed { action, assessment } => {
+            output.push_str("RiskAssessed|action=");
+            output.push_str(&action_label(action));
+            output.push('|');
+            output.push_str(&risk_assessment_label(assessment));
+        }
+        EventKind::RiskBlockedAction { action, assessment } => {
+            output.push_str("RiskBlockedAction|action=");
+            output.push_str(&action_label(action));
+            output.push('|');
+            output.push_str(&risk_assessment_label(assessment));
+        }
         EventKind::ProposalReceived { text } => {
             output.push_str("ProposalReceived|text_fp=");
             output.push_str(&fingerprint_lines(text).to_string());
@@ -579,6 +597,54 @@ fn operator_command_label(command: &OperatorCommand) -> String {
         OperatorCommand::Action(action) => action_label(action),
         OperatorCommand::Stop => "Stop".to_string(),
     }
+}
+
+fn telemetry_update_label(update: TelemetryUpdate) -> String {
+    match update {
+        TelemetryUpdate::TerrainStability { tick, value } => format!(
+            "kind=TerrainStability|tick={}|value={}",
+            tick.value(),
+            terrain_stability_label(value)
+        ),
+        TelemetryUpdate::PowerMargin { tick, value } => format!(
+            "kind=PowerMargin|tick={}|value={}",
+            tick.value(),
+            power_margin_label(value)
+        ),
+    }
+}
+
+fn terrain_stability_label(value: TerrainStability) -> &'static str {
+    value.label()
+}
+
+fn power_margin_label(value: PowerMargin) -> &'static str {
+    value.label()
+}
+
+fn risk_assessment_label(assessment: &RiskAssessment) -> String {
+    let mut output = String::from("level=");
+    output.push_str(risk_level_label(assessment.level));
+    output.push_str("|reasons=");
+    if assessment.reasons.is_empty() {
+        output.push_str("none");
+    } else {
+        for (index, reason) in assessment.reasons.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            output.push_str(risk_reason_label(*reason));
+        }
+    }
+    output
+}
+
+fn risk_level_label(level: RiskLevel) -> &'static str {
+    level.label()
+}
+
+fn risk_reason_label(reason: RiskReason) -> &'static str {
+    reason.label()
 }
 
 fn proposal_rejection_label(rejection: &ProposalRejection) -> String {

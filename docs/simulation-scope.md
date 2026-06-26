@@ -44,6 +44,10 @@ WP21 adds `latency-manual-mining`, a deterministic delayed-command run. It submi
 commands into a tick-based latency queue, advances time through deterministic waits, applies
 commands only once eligible, and verifies replay of the resulting evidence.
 
+WP22 adds `risk-shift-mining`, a deterministic telemetry/risk run. It applies a tick-based
+terrain update, assesses risk before reducer execution, records a risk-blocked mining action, and
+verifies replay of the resulting evidence.
+
 ## Included in V1
 
 V1 includes:
@@ -72,6 +76,7 @@ V1 includes:
 - Deterministic run capsules, fingerprints, verification reports, scenario manifests, and operator reports.
 - Bounded deterministic continuous-mining run loop.
 - Deterministic delayed-command latency queue and latency-manual-mining run.
+- Deterministic telemetry/risk model and risk-shift-mining run.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -99,6 +104,8 @@ V1 excludes:
 - Release, deployment, Docker, publishing, or coverage automation.
 - Cryptographic signing, tamper-proofing, or real-world safety certification.
 - Stochastic environments, real-time latency, competing worlds, or real-time scheduling.
+- Real sensor telemetry, stochastic risk scoring, autonomous intervention comparison, or
+  intelligence-driven replanning.
 
 ## Initial Scenario Shape
 
@@ -126,6 +133,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Run capsule, verification, manifest, and operator report generation.
 - Bounded continuous-run execution for repeated deterministic scheduler/policy/action cycles.
 - Tick-based delayed command eligibility for manual/operator command modelling.
+- Tick-based telemetry updates and risk blocking before reducer mutation.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

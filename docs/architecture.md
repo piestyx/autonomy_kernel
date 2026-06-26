@@ -20,6 +20,9 @@ Scheduler
 Policy Gate
     |
     v
+Telemetry / Risk Gate
+    |
+    v
 Reducer / World State
     |
     v
@@ -40,6 +43,9 @@ Continuous Driver -> Scheduler -> Policy Gate -> Reducer / Event Log
 
 Latency:
 Delayed Command Queue -> Policy Gate -> Reducer / Event Log
+
+Risk:
+Telemetry Updates -> Risk Gate -> Reducer / Event Log
 ```
 
 ## Authority Model
@@ -50,6 +56,7 @@ Rust owns deterministic kernel semantics:
 - objective, decision, task, and assignment lifecycle records;
 - scheduler output for existing assignments;
 - policy validation;
+- deterministic telemetry/risk assessment;
 - reducer and world-state transition rules;
 - event recording;
 - replay;
@@ -90,6 +97,11 @@ Policy rejection is distinct from reducer rejection:
 
 - `PolicyRejected`: the kernel refused to attempt reducer execution.
 - `ActionRejected`: reducer execution was attempted and state rules rejected it.
+
+Telemetry/risk assessment is also distinct. `RiskBlockedAction` means the action
+was blocked because current deterministic telemetry made it unsafe to attempt.
+Risk blocking happens before reducer mutation and does not replace policy or
+reducer validation.
 
 ## Reducer and Event Log
 
@@ -137,7 +149,7 @@ policy, proposal, replay, or artifact logic.
   construction helpers.
 - `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
   capsules, verification, manifests, operator reports, continuous runs,
-  delayed-command latency runs, and scenario runners.
+  delayed-command latency runs, telemetry/risk runs, and scenario runners.
 - `autonomy-cli`: deterministic process boundary for known scenario execution and
   evidence export.
 
@@ -166,3 +178,5 @@ V1 is intentionally narrow:
 - no general scheduler, planner, or constraint engine.
 - no real-time latency model, stochastic environment, competing-world
   simulation, or autonomy-vs-manual comparison layer.
+- no real sensor telemetry, stochastic risk model, or autonomous intervention
+  comparison layer.

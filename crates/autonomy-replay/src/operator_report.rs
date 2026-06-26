@@ -527,6 +527,18 @@ fn notable_event_from_event(event: &EventEnvelope) -> Option<OperatorNotableEven
         EventKind::ProposalAccepted { .. } => {
             Some(notable(event.id.value(), "ProposalAccepted recorded."))
         }
+        EventKind::TelemetryUpdated { update } => Some(notable(
+            event.id.value(),
+            format!("TelemetryUpdated {}.", update.label()),
+        )),
+        EventKind::RiskBlockedAction { action, assessment } => Some(notable(
+            event.id.value(),
+            format!(
+                "RiskBlockedAction {} {}.",
+                action_label(action),
+                risk_assessment_label(assessment)
+            ),
+        )),
         EventKind::SchedulerEmitted {
             assignment_id,
             outcome,
@@ -569,6 +581,7 @@ fn notable_event_from_event(event: &EventEnvelope) -> Option<OperatorNotableEven
         | EventKind::DecisionEmitted { .. }
         | EventKind::TaskCreated { .. }
         | EventKind::TaskAssigned { .. }
+        | EventKind::RiskAssessed { .. }
         | EventKind::PolicyAccepted { .. }
         | EventKind::ActionRequested { .. } => None,
     }
@@ -680,6 +693,20 @@ fn recovery_kind_label(recovery: autonomy_sim::RecoveryKind) -> &'static str {
     match recovery {
         autonomy_sim::RecoveryKind::RepairWorker => "RepairWorker",
     }
+}
+
+fn risk_assessment_label(assessment: &crate::risk::RiskAssessment) -> String {
+    let reasons = if assessment.reasons.is_empty() {
+        "none".to_string()
+    } else {
+        assessment
+            .reasons
+            .iter()
+            .map(|reason| reason.label())
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    format!("level={} reasons={reasons}", assessment.level.label())
 }
 
 #[cfg(test)]
