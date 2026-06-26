@@ -3,6 +3,7 @@
 WP13 adds deterministic run capsules for known Autonomy Kernel scenarios.
 
 WP15 adds deterministic evidence verification over those capsules and their source evidence.
+WP16 adds scenario manifests that store the expected capsule fingerprint for each known scenario.
 
 A run capsule is an inspectable proof bundle for one scenario execution. It packages compact scenario evidence into deterministic text without changing execution semantics.
 
@@ -128,4 +129,10 @@ Verification can be run through the CLI:
 
 ```bash
 cargo run -p autonomy-cli -- verify-scenario scheduled-mining
+```
+
+Manifest validation compares the current capsule fingerprint with the expected registry value:
+
+```bash
+cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 ```

@@ -1,4 +1,8 @@
-use autonomy_replay::{export_verification_report_text, VerificationReport};
+use autonomy_replay::{
+    export_manifest_validation_text, export_scenario_manifest_text,
+    export_verification_report_text, ScenarioManifest, ScenarioManifestValidation,
+    VerificationReport,
+};
 
 use crate::cli::{CliError, CliScenarioSummary};
 
@@ -39,6 +43,14 @@ pub fn render_artifact_export(artifact: &str) -> String {
 
 pub fn render_verification_report(report: &VerificationReport) -> String {
     export_verification_report_text(report)
+}
+
+pub fn render_scenario_manifest(manifest: &ScenarioManifest) -> String {
+    export_scenario_manifest_text(manifest)
+}
+
+pub fn render_scenario_manifest_validation(validation: &ScenarioManifestValidation) -> String {
+    export_manifest_validation_text(validation)
 }
 
 pub fn render_error(error: &CliError) -> String {

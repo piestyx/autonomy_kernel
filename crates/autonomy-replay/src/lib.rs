@@ -4,6 +4,7 @@ pub mod event_log;
 pub mod replay;
 pub mod run_capsule;
 pub mod scenario;
+pub mod scenario_registry;
 pub mod verification;
 pub mod verifier;
 
@@ -38,6 +39,14 @@ pub use scenario::{
     validate_mining_bootstrap_final_state, validate_policy_gate_final_state,
     validate_scheduled_mining_final_state, validate_worker_failure_recovery_final_state,
     ScenarioError, ScenarioRun,
+};
+pub use scenario_registry::{
+    export_manifest_validation_text, export_scenario_manifest_text, scenario_manifest,
+    scenario_manifests, supported_scenario_names, validate_manifest,
+    validate_scenario_against_manifest, ScenarioCategory, ScenarioCommand, ScenarioExpectations,
+    ScenarioManifest, ScenarioManifestCheck, ScenarioManifestCheckName,
+    ScenarioManifestCheckStatus, ScenarioManifestFailure, ScenarioManifestValidation,
+    ScenarioRegistryError,
 };
 pub use verification::verify_replay;
 pub use verifier::{

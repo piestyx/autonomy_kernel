@@ -5,14 +5,16 @@ use autonomy_core::Tick;
 use autonomy_replay::{
     build_causal_artifact, export_artifact_lines, export_artifact_text, export_run_capsule_lines,
     export_run_capsule_text, run_capsule_for_scenario, run_mining_bootstrap, run_policy_gate,
-    run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery,
-    verify_scenario_evidence, ScenarioError, ScenarioRun, VerificationError, VerificationReport,
+    run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery, scenario_manifest,
+    supported_scenario_names, validate_scenario_against_manifest, verify_scenario_evidence,
+    ScenarioError, ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError,
+    ScenarioRun, VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
 use crate::output::{
-    render_artifact_export, render_scenario_list, render_scenario_summary,
-    render_verification_report,
+    render_artifact_export, render_scenario_list, render_scenario_manifest,
+    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -22,14 +24,7 @@ pub const EXIT_SCENARIO_FAILED: i32 = 3;
 pub const EXIT_ARTIFACT_FAILED: i32 = 4;
 pub const EXIT_CAPSULE_FAILED: i32 = 5;
 pub const EXIT_VERIFICATION_FAILED: i32 = 6;
-
-const SUPPORTED_SCENARIOS: &[&str] = &[
-    "mining-bootstrap",
-    "worker-failure",
-    "policy-gate",
-    "scheduled-mining",
-    "proposal-adapter",
-];
+pub const EXIT_MANIFEST_VALIDATION_FAILED: i32 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -97,6 +92,7 @@ pub enum CliError {
     ArtifactExportFailed { scenario: String, reason: String },
     CapsuleExportFailed { scenario: String, reason: String },
     VerificationFailed { scenario: String, reason: String },
+    ManifestValidationFailed { scenario: String, reason: String },
 }
 
 impl CliError {
@@ -110,6 +106,7 @@ impl CliError {
             }
             Self::CapsuleExportFailed { .. } => EXIT_CAPSULE_FAILED,
             Self::VerificationFailed { .. } => EXIT_VERIFICATION_FAILED,
+            Self::ManifestValidationFailed { .. } => EXIT_MANIFEST_VALIDATION_FAILED,
         }
     }
 }
@@ -140,6 +137,12 @@ impl fmt::Display for CliError {
             Self::VerificationFailed { scenario, reason } => {
                 write!(f, "verification for scenario '{scenario}' failed: {reason}")
             }
+            Self::ManifestValidationFailed { scenario, reason } => {
+                write!(
+                    f,
+                    "manifest validation for scenario '{scenario}' failed: {reason}"
+                )
+            }
         }
     }
 }
@@ -147,7 +150,7 @@ impl fmt::Display for CliError {
 impl Error for CliError {}
 
 pub fn list_scenarios() -> &'static [&'static str] {
-    SUPPORTED_SCENARIOS
+    supported_scenario_names()
 }
 
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
@@ -171,9 +174,17 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
             let report = verify_cli_scenario(name)?;
             Ok(render_verification_report(&report))
         }
+        ["show-scenario", name] => {
+            let manifest = show_cli_scenario(name)?;
+            Ok(render_scenario_manifest(manifest))
+        }
+        ["validate-scenario-manifest", name] => {
+            let validation = validate_cli_scenario_manifest(name)?;
+            Ok(render_scenario_manifest_validation(&validation))
+        }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, or verify-scenario <scenario-name>",
+            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, or validate-scenario-manifest <scenario-name>",
         )),
     }
 }
@@ -228,6 +239,25 @@ pub fn verify_cli_scenario(name: &str) -> Result<VerificationReport, CliError> {
     })
 }
 
+pub fn show_cli_scenario(name: &str) -> Result<&'static ScenarioManifest, CliError> {
+    scenario_manifest(name).ok_or_else(|| CliError::UnsupportedScenario(name.to_string()))
+}
+
+pub fn validate_cli_scenario_manifest(name: &str) -> Result<ScenarioManifestValidation, CliError> {
+    let scenario = CliScenario::parse(name)?;
+    validate_scenario_against_manifest(scenario.name()).map_err(|error| match error {
+        ScenarioRegistryError::UnsupportedScenario(name) => CliError::UnsupportedScenario(name),
+        ScenarioRegistryError::ScenarioFailed(reason) => CliError::ManifestValidationFailed {
+            scenario: scenario.name().to_string(),
+            reason: reason.to_string(),
+        },
+        ScenarioRegistryError::VerificationFailed(reason) => CliError::ManifestValidationFailed {
+            scenario: scenario.name().to_string(),
+            reason: reason.to_string(),
+        },
+    })
+}
+
 fn run_scenario(scenario: CliScenario) -> Result<ScenarioRun, ScenarioError> {
     match scenario {
         CliScenario::MiningBootstrap => run_mining_bootstrap(),
@@ -257,8 +287,9 @@ fn summary_from_run(scenario: CliScenario, run: &ScenarioRun) -> CliScenarioSumm
 mod tests {
     use super::{
         export_cli_artifact, export_cli_capsule, list_scenarios, run_cli, run_cli_scenario,
-        verify_cli_scenario, ArtifactFormat, CliError, CliScenario, EXIT_ARTIFACT_FAILED,
-        EXIT_CAPSULE_FAILED, EXIT_INVALID_USAGE, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
+        show_cli_scenario, validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat,
+        CliError, CliScenario, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED, EXIT_INVALID_USAGE,
+        EXIT_MANIFEST_VALIDATION_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
         EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
@@ -515,6 +546,54 @@ mod tests {
     }
 
     #[test]
+    fn show_scenario_scheduled_mining_is_deterministic() {
+        let first = run_cli(["show-scenario", "scheduled-mining"])
+            .expect("scenario manifest should render");
+        let second = run_cli(["show-scenario", "scheduled-mining"])
+            .expect("scenario manifest should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("scenario: scheduled-mining\n"));
+        assert!(first.contains("title: Scheduled Mining\n"));
+        assert!(first.contains("category: scheduler\n"));
+        assert!(first.contains("expected_events: 14\n"));
+        assert!(first.contains("expected_capsule_fingerprint: fp:2561cf6285eb36bc\n"));
+        assert!(first.contains("- verify-scenario\n"));
+    }
+
+    #[test]
+    fn validate_scenario_manifest_scheduled_mining_passes_deterministically() {
+        let first = run_cli(["validate-scenario-manifest", "scheduled-mining"])
+            .expect("manifest validation should pass");
+        let second = run_cli(["validate-scenario-manifest", "scheduled-mining"])
+            .expect("manifest validation should pass");
+
+        assert_eq!(first, second);
+        assert!(first.contains("scenario: scheduled-mining\n"));
+        assert!(first.contains("manifest_validation: passed\n"));
+        assert!(first.contains("checks: 7\n"));
+        assert!(first.contains("failures: 0\n"));
+    }
+
+    #[test]
+    fn show_cli_scenario_returns_manifest() {
+        let manifest = show_cli_scenario("policy-gate").expect("manifest should exist");
+
+        assert_eq!(manifest.title, "Policy Gate");
+        assert_eq!(manifest.expected.event_count, 11);
+    }
+
+    #[test]
+    fn validate_cli_scenario_manifest_returns_structured_result() {
+        let validation =
+            validate_cli_scenario_manifest("scheduled-mining").expect("validation should run");
+
+        assert_eq!(validation.scenario_name, "scheduled-mining");
+        assert!(validation.passed);
+        assert!(validation.failures.is_empty());
+    }
+
+    #[test]
     fn unsupported_artifact_format_fails_with_stable_error() {
         assert_eq!(
             ArtifactFormat::parse("json"),
@@ -543,6 +622,22 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_show_scenario_fails_deterministically() {
+        assert_eq!(
+            run_cli(["show-scenario", "unknown"]),
+            Err(CliError::UnsupportedScenario("unknown".to_string()))
+        );
+    }
+
+    #[test]
+    fn unsupported_validate_scenario_manifest_fails_deterministically() {
+        assert_eq!(
+            run_cli(["validate-scenario-manifest", "unknown"]),
+            Err(CliError::UnsupportedScenario("unknown".to_string()))
+        );
+    }
+
+    #[test]
     fn invalid_usage_returns_invalid_usage_error() {
         assert!(matches!(run_cli([]), Err(CliError::InvalidUsage(_))));
         assert!(matches!(
@@ -551,6 +646,14 @@ mod tests {
         ));
         assert!(matches!(
             run_cli(["verify-scenario"]),
+            Err(CliError::InvalidUsage(_))
+        ));
+        assert!(matches!(
+            run_cli(["show-scenario"]),
+            Err(CliError::InvalidUsage(_))
+        ));
+        assert!(matches!(
+            run_cli(["validate-scenario-manifest"]),
             Err(CliError::InvalidUsage(_))
         ));
     }
@@ -592,6 +695,20 @@ mod tests {
         assert!(!output.contains("Projects/piestyx"));
         assert!(!output.contains("2026-"));
         assert!(!output.contains("UTC"));
+    }
+
+    #[test]
+    fn manifest_output_does_not_include_absolute_paths_or_timestamps() {
+        for output in [
+            run_cli(["show-scenario", "proposal-adapter"]).expect("manifest should render"),
+            run_cli(["validate-scenario-manifest", "scheduled-mining"])
+                .expect("manifest validation should render"),
+        ] {
+            assert!(!output.contains("/home/"));
+            assert!(!output.contains("Projects/piestyx"));
+            assert!(!output.contains("2026-"));
+            assert!(!output.contains("UTC"));
+        }
     }
 
     fn capsule_fingerprint_line(output: &str) -> &str {
@@ -643,6 +760,14 @@ mod tests {
             }
             .exit_code(),
             EXIT_VERIFICATION_FAILED
+        );
+        assert_eq!(
+            CliError::ManifestValidationFailed {
+                scenario: "s".to_string(),
+                reason: "r".to_string(),
+            }
+            .exit_code(),
+            EXIT_MANIFEST_VALIDATION_FAILED
         );
     }
 }

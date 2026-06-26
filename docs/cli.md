@@ -8,6 +8,7 @@ The CLI is an external process interface over existing Rust scenario and artifac
 
 The CLI provides stable commands that external supervisors can invoke. It gives a narrow way to run known deterministic scenarios, export causal artifacts, and export run capsules while keeping replay, policy, scheduler, proposal, reducer, and event authority inside Rust.
 WP15 adds deterministic scenario evidence verification over the same known scenario set.
+WP16 backs the scenario list with deterministic registry manifests and adds manifest inspection and validation commands.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -46,6 +47,18 @@ cargo run -p autonomy-cli -- verify-scenario scheduled-mining
 cargo run -p autonomy-cli -- verify-scenario proposal-adapter
 ```
 
+Show scenario manifest metadata:
+
+```bash
+cargo run -p autonomy-cli -- show-scenario scheduled-mining
+```
+
+Validate scenario evidence against the manifest:
+
+```bash
+cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -70,6 +83,9 @@ Artifact and capsule export use existing Rust APIs. They do not write files by d
 Capsule exports include deterministic fingerprints. These fingerprints are derived from canonical line exports and are intended for equivalence checks only.
 
 Verification output is deterministic and reports replay agreement, evidence check counts, failure counts, per-check status, and the capsule fingerprint for the verified run.
+
+Manifest output is deterministic and reports the scenario purpose, category, supported commands,
+expected outcomes, expected capsule fingerprint, and acceptance criteria.
 
 ## Output Determinism
 
@@ -104,6 +120,31 @@ replay_verified: true
 capsule_fingerprint: fp:...
 ```
 
+`show-scenario` output uses this shape:
+
+```text
+scenario: scheduled-mining
+title: Scheduled Mining
+category: scheduler
+purpose: Demonstrates deterministic scheduler-driven mining and deposit execution.
+expected_replay_verified: true
+expected_objective_satisfied: true
+expected_events: 14
+expected_final_tick: 2
+expected_capsule_fingerprint: fp:2561cf6285eb36bc
+commands:
+- run-scenario
+```
+
+`validate-scenario-manifest` output uses this shape:
+
+```text
+scenario: scheduled-mining
+manifest_validation: passed
+checks: 7
+failures: 0
+```
+
 ## Exit Codes
 
 The current exit code mapping is:
@@ -116,6 +157,7 @@ The current exit code mapping is:
 4 = artifact export failed
 5 = capsule export failed
 6 = verification failed
+7 = manifest validation failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.
@@ -130,6 +172,7 @@ The CLI does not:
 - Execute arbitrary scripts.
 - Persist event logs or artifacts.
 - Verify arbitrary imported evidence files.
+- Load arbitrary scenario manifests.
 - Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.
 - Call live LLM providers.

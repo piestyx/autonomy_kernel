@@ -16,6 +16,7 @@ Verification checks whether a known scenario run is internally consistent across
 - Causal artifact metadata.
 - Run capsule summaries.
 - Run capsule fingerprints.
+- Scenario manifest expectations.
 
 Replay remains the authoritative state reconstruction mechanism. Verification checks whether the
 derived evidence around that replay still agrees with itself.
@@ -51,6 +52,15 @@ Verification does not:
 
 Fingerprint checks remain equivalence checks only. They are not security guarantees.
 
+## Scenario Manifests
+
+WP16 adds scenario manifest validation on top of evidence verification. Manifest validation compares
+the real scenario run and capsule fingerprint against the registry's expected values. It also
+requires evidence verification to pass.
+
+Manifest validation does not change verifier semantics. It is a separate consistency check for
+known scenario metadata.
+
 ## CLI Usage
 
 Verify a known scenario:
@@ -58,6 +68,12 @@ Verify a known scenario:
 ```bash
 cargo run -p autonomy-cli -- verify-scenario scheduled-mining
 cargo run -p autonomy-cli -- verify-scenario proposal-adapter
+```
+
+Validate a known scenario manifest:
+
+```bash
+cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 ```
 
 The CLI returns deterministic text with scenario name, verification status, check count, failure

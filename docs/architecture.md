@@ -71,6 +71,10 @@ existing scenario, replay, artifact, capsule, and fingerprint APIs to check evid
 It does not mutate state, append events, or change scheduler, policy, proposal, reducer, or
 replay semantics.
 
+WP16 adds deterministic scenario registry manifests. The registry records known scenario metadata,
+expected outcomes, expected capsule fingerprints, supported commands, and acceptance criteria. It
+is metadata for validation and reporting, not a new execution layer.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
