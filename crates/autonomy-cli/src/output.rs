@@ -1,3 +1,5 @@
+use autonomy_replay::{export_verification_report_text, VerificationReport};
+
 use crate::cli::{CliError, CliScenarioSummary};
 
 pub fn render_scenario_list(scenarios: &[&str]) -> String {
@@ -33,6 +35,10 @@ pub fn render_scenario_summary(summary: &CliScenarioSummary) -> String {
 
 pub fn render_artifact_export(artifact: &str) -> String {
     artifact.to_string()
+}
+
+pub fn render_verification_report(report: &VerificationReport) -> String {
+    export_verification_report_text(report)
 }
 
 pub fn render_error(error: &CliError) -> String {

@@ -20,6 +20,11 @@ WP13 adds run capsules. Capsules include replay verification results and derived
 
 WP14 adds deterministic fingerprints derived from canonical line exports. Fingerprints help compare replay evidence but do not perform replay and do not prove authenticity.
 
+WP15 adds deterministic evidence verification. Verification checks whether replay result,
+event structure, causal artifact metadata, run capsule summaries, and run capsule fingerprints
+remain internally consistent. Verification is an audit layer over replay evidence, not a new
+state reconstruction mechanism.
+
 ## Replay Goal
 
 The primary replay goal is:

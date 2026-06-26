@@ -5,6 +5,7 @@ pub mod replay;
 pub mod run_capsule;
 pub mod scenario;
 pub mod verification;
+pub mod verifier;
 
 pub use artifact::{
     build_causal_artifact, export_artifact_lines, export_artifact_text,
@@ -27,8 +28,9 @@ pub use run_capsule::{
     build_run_capsule, export_event_stream_lines, export_event_summary_lines,
     export_run_capsule_lines, export_run_capsule_text, export_state_summary_lines,
     fingerprint_causal_artifact_lines, fingerprint_event_stream, fingerprint_event_summary,
-    fingerprint_state_summary, run_capsule_for_scenario, summarize_events, summarize_state,
-    EventSummary, RunCapsule, RunCapsuleFingerprints, RunCapsuleStatus, StateSummary,
+    fingerprint_run_capsule, fingerprint_state_summary, run_capsule_for_scenario, summarize_events,
+    summarize_state, EventSummary, RunCapsule, RunCapsuleFingerprints, RunCapsuleStatus,
+    StateSummary,
 };
 pub use scenario::{
     mining_bootstrap_stockpile_quantity, run_mining_bootstrap, run_policy_gate,
@@ -38,3 +40,9 @@ pub use scenario::{
     ScenarioError, ScenarioRun,
 };
 pub use verification::verify_replay;
+pub use verifier::{
+    export_verification_report_lines, export_verification_report_text, verify_capsule,
+    verify_causal_artifact, verify_event_stream, verify_scenario_evidence, VerificationCheck,
+    VerificationCheckName, VerificationCheckStatus, VerificationError, VerificationFailure,
+    VerificationReport, VerificationStatus,
+};

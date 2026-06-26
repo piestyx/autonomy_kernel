@@ -2,6 +2,8 @@
 
 WP13 adds deterministic run capsules for known Autonomy Kernel scenarios.
 
+WP15 adds deterministic evidence verification over those capsules and their source evidence.
+
 A run capsule is an inspectable proof bundle for one scenario execution. It packages compact scenario evidence into deterministic text without changing execution semantics.
 
 ## Purpose
@@ -18,6 +20,7 @@ Run capsules make a scenario run easier to review as one artifact. They combine:
 - Execution notes.
 
 The event log remains the source of truth. Replay remains the state reconstruction mechanism. The capsule is a derived evidence bundle, not an execution mechanism.
+The verifier is a further derived audit layer over the capsule and its source evidence. It does not replace replay or the capsule export.
 
 ## Construction
 
@@ -120,3 +123,9 @@ Capsules currently support the known deterministic scenarios:
 - `proposal-adapter`
 
 The summaries are deliberately small and may expand later as the event model stabilizes.
+
+Verification can be run through the CLI:
+
+```bash
+cargo run -p autonomy-cli -- verify-scenario scheduled-mining
+```

@@ -5,12 +5,15 @@ use autonomy_core::Tick;
 use autonomy_replay::{
     build_causal_artifact, export_artifact_lines, export_artifact_text, export_run_capsule_lines,
     export_run_capsule_text, run_capsule_for_scenario, run_mining_bootstrap, run_policy_gate,
-    run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery, ScenarioError,
-    ScenarioRun,
+    run_proposal_adapter, run_scheduled_mining, run_worker_failure_recovery,
+    verify_scenario_evidence, ScenarioError, ScenarioRun, VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
-use crate::output::{render_artifact_export, render_scenario_list, render_scenario_summary};
+use crate::output::{
+    render_artifact_export, render_scenario_list, render_scenario_summary,
+    render_verification_report,
+};
 
 pub const EXIT_SUCCESS: i32 = 0;
 pub const EXIT_INVALID_USAGE: i32 = 1;
@@ -18,6 +21,7 @@ pub const EXIT_UNSUPPORTED_SCENARIO: i32 = 2;
 pub const EXIT_SCENARIO_FAILED: i32 = 3;
 pub const EXIT_ARTIFACT_FAILED: i32 = 4;
 pub const EXIT_CAPSULE_FAILED: i32 = 5;
+pub const EXIT_VERIFICATION_FAILED: i32 = 6;
 
 const SUPPORTED_SCENARIOS: &[&str] = &[
     "mining-bootstrap",
@@ -92,6 +96,7 @@ pub enum CliError {
     ScenarioFailed { scenario: String, reason: String },
     ArtifactExportFailed { scenario: String, reason: String },
     CapsuleExportFailed { scenario: String, reason: String },
+    VerificationFailed { scenario: String, reason: String },
 }
 
 impl CliError {
@@ -104,6 +109,7 @@ impl CliError {
                 EXIT_ARTIFACT_FAILED
             }
             Self::CapsuleExportFailed { .. } => EXIT_CAPSULE_FAILED,
+            Self::VerificationFailed { .. } => EXIT_VERIFICATION_FAILED,
         }
     }
 }
@@ -130,6 +136,9 @@ impl fmt::Display for CliError {
                     f,
                     "capsule export for scenario '{scenario}' failed: {reason}"
                 )
+            }
+            Self::VerificationFailed { scenario, reason } => {
+                write!(f, "verification for scenario '{scenario}' failed: {reason}")
             }
         }
     }
@@ -158,9 +167,13 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
             let format = ArtifactFormat::parse(format)?;
             export_cli_capsule(name, format)
         }
+        ["verify-scenario", name] => {
+            let report = verify_cli_scenario(name)?;
+            Ok(render_verification_report(&report))
+        }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, or export-capsule <scenario-name> <format>",
+            "expected list-scenarios, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, or verify-scenario <scenario-name>",
         )),
     }
 }
@@ -204,6 +217,17 @@ pub fn export_cli_capsule(name: &str, format: ArtifactFormat) -> Result<String, 
     })
 }
 
+pub fn verify_cli_scenario(name: &str) -> Result<VerificationReport, CliError> {
+    let scenario = CliScenario::parse(name)?;
+    verify_scenario_evidence(scenario.name()).map_err(|error| match error {
+        VerificationError::UnsupportedScenario(name) => CliError::UnsupportedScenario(name),
+        VerificationError::ScenarioFailed(reason) => CliError::VerificationFailed {
+            scenario: scenario.name().to_string(),
+            reason: reason.to_string(),
+        },
+    })
+}
+
 fn run_scenario(scenario: CliScenario) -> Result<ScenarioRun, ScenarioError> {
     match scenario {
         CliScenario::MiningBootstrap => run_mining_bootstrap(),
@@ -233,8 +257,9 @@ fn summary_from_run(scenario: CliScenario, run: &ScenarioRun) -> CliScenarioSumm
 mod tests {
     use super::{
         export_cli_artifact, export_cli_capsule, list_scenarios, run_cli, run_cli_scenario,
-        ArtifactFormat, CliError, CliScenario, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
-        EXIT_INVALID_USAGE, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
+        verify_cli_scenario, ArtifactFormat, CliError, CliScenario, EXIT_ARTIFACT_FAILED,
+        EXIT_CAPSULE_FAILED, EXIT_INVALID_USAGE, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
+        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -456,6 +481,40 @@ mod tests {
     }
 
     #[test]
+    fn verify_scenario_scheduled_mining_succeeds_deterministically() {
+        let first =
+            run_cli(["verify-scenario", "scheduled-mining"]).expect("verification should succeed");
+        let second =
+            run_cli(["verify-scenario", "scheduled-mining"]).expect("verification should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("scenario: scheduled-mining\n"));
+        assert!(first.contains("verification: passed\n"));
+        assert!(first.contains("checks: 11\n"));
+        assert!(first.contains("failures: 0\n"));
+        assert!(first.contains("capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn verify_scenario_proposal_adapter_succeeds_deterministically() {
+        let output =
+            run_cli(["verify-scenario", "proposal-adapter"]).expect("verification should succeed");
+
+        assert!(output.contains("scenario: proposal-adapter\n"));
+        assert!(output.contains("verification: passed\n"));
+        assert!(output.contains("check: ReplayVerified passed\n"));
+    }
+
+    #[test]
+    fn verify_cli_scenario_returns_structured_report() {
+        let report = verify_cli_scenario("scheduled-mining").expect("verification should succeed");
+
+        assert_eq!(report.scenario_name, "scheduled-mining");
+        assert!(report.replay_verified);
+        assert!(report.failures.is_empty());
+    }
+
+    #[test]
     fn unsupported_artifact_format_fails_with_stable_error() {
         assert_eq!(
             ArtifactFormat::parse("json"),
@@ -476,10 +535,22 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_verification_scenario_fails_deterministically() {
+        assert_eq!(
+            run_cli(["verify-scenario", "unknown"]),
+            Err(CliError::UnsupportedScenario("unknown".to_string()))
+        );
+    }
+
+    #[test]
     fn invalid_usage_returns_invalid_usage_error() {
         assert!(matches!(run_cli([]), Err(CliError::InvalidUsage(_))));
         assert!(matches!(
             run_cli(["run-scenario"]),
+            Err(CliError::InvalidUsage(_))
+        ));
+        assert!(matches!(
+            run_cli(["verify-scenario"]),
             Err(CliError::InvalidUsage(_))
         ));
     }
@@ -505,6 +576,17 @@ mod tests {
     fn capsule_output_does_not_include_absolute_paths_or_timestamps() {
         let output =
             run_cli(["export-capsule", "proposal-adapter", "text"]).expect("capsule should export");
+
+        assert!(!output.contains("/home/"));
+        assert!(!output.contains("Projects/piestyx"));
+        assert!(!output.contains("2026-"));
+        assert!(!output.contains("UTC"));
+    }
+
+    #[test]
+    fn verification_output_does_not_include_absolute_paths_or_timestamps() {
+        let output =
+            run_cli(["verify-scenario", "scheduled-mining"]).expect("verification should succeed");
 
         assert!(!output.contains("/home/"));
         assert!(!output.contains("Projects/piestyx"));
@@ -553,6 +635,14 @@ mod tests {
             }
             .exit_code(),
             EXIT_CAPSULE_FAILED
+        );
+        assert_eq!(
+            CliError::VerificationFailed {
+                scenario: "s".to_string(),
+                reason: "r".to_string(),
+            }
+            .exit_code(),
+            EXIT_VERIFICATION_FAILED
         );
     }
 }

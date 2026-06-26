@@ -4,7 +4,7 @@ Autonomy Kernel is a deterministic control substrate for AI-operated distributed
 
 It allows high-level intent to be decomposed into bounded, traceable, semi-autonomous execution while preserving replayability, auditability, failure isolation, and constraint enforcement.
 
-Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, deterministic run capsules, deterministic equivalence fingerprints, a constrained proposal adapter boundary, an optional BEAM supervision adapter experiment, a deterministic Rust CLI boundary, and a controlled BEAM-to-Rust CLI process boundary. Live model calls, general planning, persistence, distributed supervision, UI, and production integrations have not started.
+Status: initial Rust workspace with deterministic world-state, in-memory action event log, replay skeleton, causal objective/task lineage, fixed mining bootstrap scenario, deterministic local failure/recovery scenario, deterministic action policy gates, a minimal deterministic scheduler, deterministic causal graph artifacts, deterministic run capsules, deterministic equivalence fingerprints, a constrained proposal adapter boundary, an optional BEAM supervision adapter experiment, a deterministic Rust CLI boundary, a controlled BEAM-to-Rust CLI process boundary, and deterministic evidence verification. Live model calls, general planning, persistence, distributed supervision, UI, and production integrations have not started.
 
 ## Project Purpose
 
@@ -74,7 +74,10 @@ The first causal graph artifact export derives an inspectable decision chain fro
 
 Run capsules package scenario metadata, state summaries, event summaries, replay verification, causal artifact output, and deterministic fingerprints into proof bundles. Fingerprints are equivalence aids derived from canonical line exports; they are not cryptographic signatures. Capsules are exported to stdout and are not persisted to files by default.
 
+The current verifier is a non-mutating audit layer over known scenario evidence. It checks replay agreement, event structure, lineage references, scheduler/policy/proposal boundaries, causal artifact metadata, run capsule summaries, and run capsule fingerprints.
+
 The `autonomy-cli` crate exposes deterministic scenario execution, artifact export, and run capsule export through a small command-line interface.
+It also exposes deterministic scenario evidence verification for known scenarios.
 
 ## Design Goals
 
@@ -84,6 +87,7 @@ The `autonomy-cli` crate exposes deterministic scenario execution, artifact expo
 - Deterministic proof artifacts derived from event streams.
 - Deterministic run capsules for compact execution evidence.
 - Deterministic fingerprints for comparing canonical state, event, artifact, and capsule exports.
+- Deterministic verification reports for checking scenario evidence consistency.
 - Explicit constraints before worker action.
 - Deterministic proposal validation before kernel lifecycle records are created.
 - Bounded worker authority.
@@ -100,6 +104,7 @@ The `autonomy-cli` crate exposes deterministic scenario execution, artifact expo
 - No BEAM ownership of kernel state, replay, policy, scheduler, proposal, artifact, or event semantics.
 - No networking, persistence, or interactive operator console in the CLI.
 - No cryptographic signing or tamper-resistance claim for fingerprints.
+- No claim that verification is cryptographic tamper-proofing or signing.
 - No uncontrolled worker tool execution.
 - No claim that the system is production-ready or generally safe.
 

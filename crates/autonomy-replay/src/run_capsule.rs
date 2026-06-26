@@ -311,6 +311,12 @@ pub fn export_run_capsule_lines(capsule: &RunCapsule) -> String {
     output
 }
 
+pub fn fingerprint_run_capsule(capsule: &RunCapsule) -> Fingerprint {
+    fingerprint_lines(&export_run_capsule_lines_without_capsule_fingerprint(
+        capsule,
+    ))
+}
+
 fn export_run_capsule_lines_without_capsule_fingerprint(capsule: &RunCapsule) -> String {
     let mut output = String::new();
     output.push_str("capsule|scenario|");

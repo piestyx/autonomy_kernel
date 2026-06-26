@@ -7,6 +7,7 @@ The CLI is an external process interface over existing Rust scenario and artifac
 ## Purpose
 
 The CLI provides stable commands that external supervisors can invoke. It gives a narrow way to run known deterministic scenarios, export causal artifacts, and export run capsules while keeping replay, policy, scheduler, proposal, reducer, and event authority inside Rust.
+WP15 adds deterministic scenario evidence verification over the same known scenario set.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -38,6 +39,13 @@ cargo run -p autonomy-cli -- export-capsule scheduled-mining text
 cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
 ```
 
+Verify known scenario evidence:
+
+```bash
+cargo run -p autonomy-cli -- verify-scenario scheduled-mining
+cargo run -p autonomy-cli -- verify-scenario proposal-adapter
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -61,6 +69,8 @@ Artifact and capsule export use existing Rust APIs. They do not write files by d
 
 Capsule exports include deterministic fingerprints. These fingerprints are derived from canonical line exports and are intended for equivalence checks only.
 
+Verification output is deterministic and reports replay agreement, evidence check counts, failure counts, per-check status, and the capsule fingerprint for the verified run.
+
 ## Output Determinism
 
 CLI output is designed to be deterministic:
@@ -83,6 +93,17 @@ final_tick: 2
 objective_satisfied: true
 ```
 
+`verify-scenario` output uses this shape:
+
+```text
+scenario: scheduled-mining
+verification: passed
+checks: 11
+failures: 0
+replay_verified: true
+capsule_fingerprint: fp:...
+```
+
 ## Exit Codes
 
 The current exit code mapping is:
@@ -94,6 +115,7 @@ The current exit code mapping is:
 3 = scenario execution failed
 4 = artifact export failed
 5 = capsule export failed
+6 = verification failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.
@@ -107,6 +129,7 @@ The CLI does not:
 - Run asynchronously.
 - Execute arbitrary scripts.
 - Persist event logs or artifacts.
+- Verify arbitrary imported evidence files.
 - Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.
 - Call live LLM providers.

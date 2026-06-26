@@ -58,6 +58,9 @@ cargo run -p autonomy-cli -- export-capsule proposal-adapter text
 
 No separate fingerprint command is required in WP14.
 
+WP15 reuses these fingerprints in the deterministic verification layer. Verification recomputes
+fingerprints from canonical exports and checks that capsule-stored values still match.
+
 ## Boundaries
 
 Fingerprints do not:
@@ -66,6 +69,7 @@ Fingerprints do not:
 - Prove authenticity.
 - Prove tamper resistance.
 - Replace replay verification.
+- Replace evidence verification.
 - Replace event logs.
 - Add timestamps.
 - Write files by default.

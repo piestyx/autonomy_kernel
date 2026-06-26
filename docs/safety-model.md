@@ -24,6 +24,11 @@ Policy rejection is recorded as `PolicyRejected` and prevents reducer execution.
 
 Proposal rejection is an earlier boundary. `ProposalRejected` means untrusted proposal input did not become kernel work. Policy gates and reducer checks remain separate downstream boundaries.
 
+WP15 adds deterministic evidence verification on top of replay, artifacts, capsules, and
+fingerprints. This verification layer is non-mutating and checks internal consistency of recorded
+evidence. It is an audit hardening step, not a security guarantee and not a substitute for the
+existing authority boundaries.
+
 ## Bounded Worker Authority
 
 Workers execute assigned tasks within bounded authority. They cannot redefine objectives, grant themselves additional permissions, bypass validation, or directly mutate authoritative state.

@@ -66,6 +66,11 @@ WP13 adds deterministic run capsules. A capsule is a derived proof bundle over a
 
 WP14 adds deterministic fingerprints for state summaries, event summaries, event streams, causal artifacts, and run capsules. Fingerprints are computed from canonical line exports and are equivalence aids only, not cryptographic integrity guarantees.
 
+WP15 adds deterministic evidence verification in the replay/proof layer. Verification reuses the
+existing scenario, replay, artifact, capsule, and fingerprint APIs to check evidence consistency.
+It does not mutate state, append events, or change scheduler, policy, proposal, reducer, or
+replay semantics.
+
 ## Worker Runtime
 
 The worker runtime executes bounded tasks issued by the kernel. Workers have limited authority and must report structured outcomes.
