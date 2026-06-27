@@ -7,6 +7,7 @@ use autonomy_sim::{
 
 use crate::{
     artifact::{build_causal_artifact, export_artifact_lines},
+    bounded_proposal::{bounded_proposal_label, ProposalDecision},
     command_latency::{CommandSource, DelayedCommand, OperatorCommand},
     event_log::{EventEnvelope, EventKind},
     risk::{RiskAssessment, RiskLevel, RiskReason},
@@ -403,6 +404,24 @@ fn push_event_kind_lines(output: &mut String, kind: &EventKind) {
             output.push('|');
             output.push_str(&risk_assessment_label(assessment));
         }
+        EventKind::BoundedProposalSuggested { decision } => {
+            output.push_str("BoundedProposalSuggested|");
+            output.push_str(&bounded_proposal_decision_label(decision));
+        }
+        EventKind::BoundedProposalAccepted { proposal } => {
+            output.push_str("BoundedProposalAccepted|proposal=");
+            output.push_str(&bounded_proposal_label(proposal));
+        }
+        EventKind::BoundedProposalRejected { proposal, reason } => {
+            output.push_str("BoundedProposalRejected|proposal=");
+            output.push_str(&bounded_proposal_label(proposal));
+            output.push_str("|reason=");
+            output.push_str(reason);
+        }
+        EventKind::BoundedProposalApplied { proposal } => {
+            output.push_str("BoundedProposalApplied|proposal=");
+            output.push_str(&bounded_proposal_label(proposal));
+        }
         EventKind::ProposalReceived { text } => {
             output.push_str("ProposalReceived|text_fp=");
             output.push_str(&fingerprint_lines(text).to_string());
@@ -585,6 +604,15 @@ fn delayed_command_label(command: &DelayedCommand) -> String {
         command.eligible_at_tick.value(),
         command_source_label(command.source),
         operator_command_label(&command.command)
+    )
+}
+
+fn bounded_proposal_decision_label(decision: &ProposalDecision) -> String {
+    format!(
+        "source={}|proposal={}|reason={}",
+        decision.source.label(),
+        bounded_proposal_label(&decision.proposal),
+        decision.reason
     )
 }
 

@@ -8,6 +8,7 @@ use autonomy_sim::{
 };
 
 use crate::{
+    bounded_proposal::{bounded_proposal_label, BoundedProposal, ProposalDecision},
     command_latency::{DelayedCommand, DelayedCommandId, OperatorCommand},
     event_log::{EventEnvelope, EventKind},
     risk::{RiskAssessment, RiskReason},
@@ -122,6 +123,18 @@ pub fn build_causal_graph(events: &[EventEnvelope], replay_verified: bool) -> Ca
             }
             EventKind::RiskBlockedAction { action, assessment } => {
                 builder.add_risk_blocked_action(event, action, assessment)
+            }
+            EventKind::BoundedProposalSuggested { decision } => {
+                builder.add_bounded_proposal_suggested(event, decision)
+            }
+            EventKind::BoundedProposalAccepted { proposal } => {
+                builder.add_bounded_proposal_accepted(event, proposal)
+            }
+            EventKind::BoundedProposalRejected { proposal, reason } => {
+                builder.add_bounded_proposal_rejected(event, proposal, reason)
+            }
+            EventKind::BoundedProposalApplied { proposal } => {
+                builder.add_bounded_proposal_applied(event, proposal)
             }
             EventKind::ObjectiveAccepted { objective } => builder.add_objective(event, objective),
             EventKind::DecisionEmitted { decision } => builder.add_decision(event, decision),
@@ -304,6 +317,7 @@ struct GraphBuilder {
     latest_unassigned_command: Option<CausalNodeId>,
     latest_proposal_received: Option<CausalNodeId>,
     latest_proposal_parsed: Option<CausalNodeId>,
+    latest_bounded_proposal: Option<CausalNodeId>,
     latest_risk_assessment: Option<CausalNodeId>,
     pending_proposal_accepted: Option<CausalNodeId>,
     pending_failure: Option<PendingWorkerEvent>,
@@ -329,6 +343,7 @@ impl GraphBuilder {
             latest_unassigned_command: None,
             latest_proposal_received: None,
             latest_proposal_parsed: None,
+            latest_bounded_proposal: None,
             latest_risk_assessment: None,
             pending_proposal_accepted: None,
             pending_failure: None,
@@ -472,6 +487,78 @@ impl GraphBuilder {
         );
         if let Some(risk) = self.latest_risk_assessment.take() {
             self.add_edge(risk, node_id, CausalEdgeKind::RejectedAction);
+        }
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_bounded_proposal_suggested(
+        &mut self,
+        event: &EventEnvelope,
+        decision: &ProposalDecision,
+    ) {
+        let node_id = self.add_node(
+            CausalNodeKind::Proposal,
+            format!(
+                "BoundedProposalSuggested source={} proposal={} reason={}",
+                decision.source.label(),
+                bounded_proposal_label(&decision.proposal),
+                decision.reason
+            ),
+            Some(event.id),
+        );
+        if let Some(risk) = self.latest_risk_assessment {
+            self.add_edge(risk, node_id, CausalEdgeKind::Emitted);
+        }
+        self.latest_bounded_proposal = Some(node_id);
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_bounded_proposal_accepted(&mut self, event: &EventEnvelope, proposal: &BoundedProposal) {
+        let node_id = self.add_node(
+            CausalNodeKind::ProposalAccepted,
+            format!(
+                "BoundedProposalAccepted {}",
+                bounded_proposal_label(proposal)
+            ),
+            Some(event.id),
+        );
+        if let Some(suggested) = self.latest_bounded_proposal {
+            self.add_edge(suggested, node_id, CausalEdgeKind::Emitted);
+        }
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_bounded_proposal_rejected(
+        &mut self,
+        event: &EventEnvelope,
+        proposal: &BoundedProposal,
+        reason: &str,
+    ) {
+        let node_id = self.add_node(
+            CausalNodeKind::ProposalRejected,
+            format!(
+                "BoundedProposalRejected {} reason={reason}",
+                bounded_proposal_label(proposal)
+            ),
+            Some(event.id),
+        );
+        if let Some(suggested) = self.latest_bounded_proposal {
+            self.add_edge(suggested, node_id, CausalEdgeKind::RejectedAction);
+        }
+        self.last_relevant_node = Some(node_id);
+    }
+
+    fn add_bounded_proposal_applied(&mut self, event: &EventEnvelope, proposal: &BoundedProposal) {
+        let node_id = self.add_node(
+            CausalNodeKind::ProposalAccepted,
+            format!(
+                "BoundedProposalApplied {}",
+                bounded_proposal_label(proposal)
+            ),
+            Some(event.id),
+        );
+        if let Some(suggested) = self.latest_bounded_proposal {
+            self.add_edge(suggested, node_id, CausalEdgeKind::AppliedAction);
         }
         self.last_relevant_node = Some(node_id);
     }

@@ -18,6 +18,8 @@ before issuing the action?
 
 This is deterministic simulation only. It does not add live intelligence,
 networking, real sensors, real-time control, or stochastic behavior.
+WP24 adds a separate bounded proposal run that uses scripted local suggestions
+under the same kernel authority model.
 
 ## Manual vs Autonomy Risk
 
@@ -126,3 +128,5 @@ Comparative runs do not add:
 
 `local_autonomy` means scripted deterministic bounded control, not an
 intelligence layer.
+
+Bounded proposal runs are documented separately in `docs/bounded-proposal.md`.

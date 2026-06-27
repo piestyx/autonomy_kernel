@@ -1,7 +1,8 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
     export_verification_report_text, ComparativeRunResult, ContinuousRunResult, LatencyRunResult,
-    RiskRunResult, ScenarioManifest, ScenarioManifestValidation, VerificationReport,
+    ProposalRunResult, RiskRunResult, ScenarioManifest, ScenarioManifestValidation,
+    VerificationReport,
 };
 
 use crate::cli::{CliError, CliScenarioSummary};
@@ -48,6 +49,16 @@ pub fn render_risk_run_list(runs: &[&str]) -> String {
 
 pub fn render_comparative_run_list(runs: &[&str]) -> String {
     let mut output = String::from("supported_comparative_runs:\n");
+    for run in runs {
+        output.push_str("- ");
+        output.push_str(run);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn render_proposal_run_list(runs: &[&str]) -> String {
+    let mut output = String::from("supported_proposal_runs:\n");
     for run in runs {
         output.push_str("- ");
         output.push_str(run);
@@ -200,6 +211,50 @@ pub fn render_risk_run_result(result: &RiskRunResult) -> String {
     output
 }
 
+pub fn render_proposal_run_result(result: &ProposalRunResult) -> String {
+    let mut output = String::new();
+    output.push_str("proposal_run: ");
+    output.push_str(&result.name);
+    output.push('\n');
+    output.push_str("status: ");
+    output.push_str(result.status.label());
+    output.push('\n');
+    output.push_str("max_steps: ");
+    output.push_str(&result.max_steps.to_string());
+    output.push('\n');
+    output.push_str("proposals_suggested: ");
+    output.push_str(&result.proposals_suggested.to_string());
+    output.push('\n');
+    output.push_str("proposals_accepted: ");
+    output.push_str(&result.proposals_accepted.to_string());
+    output.push('\n');
+    output.push_str("proposals_rejected: ");
+    output.push_str(&result.proposals_rejected.to_string());
+    output.push('\n');
+    output.push_str("risk_blocks: ");
+    output.push_str(&result.risk_blocks.to_string());
+    output.push('\n');
+    output.push_str("replay_verified: ");
+    output.push_str(bool_label(result.replay_verified));
+    output.push('\n');
+    output.push_str("objective_satisfied: ");
+    output.push_str(bool_label(result.objective_satisfied));
+    output.push('\n');
+    output.push_str("events: ");
+    output.push_str(&result.event_count.to_string());
+    output.push('\n');
+    output.push_str("final_tick: ");
+    output.push_str(&result.final_tick.to_string());
+    output.push('\n');
+    output.push_str("stop_reason: ");
+    output.push_str(result.stop_reason.label());
+    output.push('\n');
+    output.push_str("capsule_fingerprint: ");
+    output.push_str(&result.capsule_fingerprint);
+    output.push('\n');
+    output
+}
+
 fn push_branch_result(
     output: &mut String,
     prefix: &str,
@@ -302,7 +357,8 @@ mod tests {
         cli::{CliError, CliScenarioSummary},
         output::{
             render_comparative_run_list, render_continuous_run_list, render_error,
-            render_latency_run_list, render_risk_run_list, render_scenario_summary,
+            render_latency_run_list, render_proposal_run_list, render_risk_run_list,
+            render_scenario_summary,
         },
     };
 
@@ -359,6 +415,14 @@ mod tests {
         assert_eq!(
             render_comparative_run_list(&["manual-vs-autonomy-risk"]),
             "supported_comparative_runs:\n- manual-vs-autonomy-risk\n"
+        );
+    }
+
+    #[test]
+    fn proposal_run_list_output_is_stable() {
+        assert_eq!(
+            render_proposal_run_list(&["bounded-proposal-risk"]),
+            "supported_proposal_runs:\n- bounded-proposal-risk\n"
         );
     }
 }

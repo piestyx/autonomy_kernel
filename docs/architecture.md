@@ -49,6 +49,9 @@ Telemetry Updates -> Risk Gate -> Reducer / Event Log
 
 Comparative:
 Manual Delayed Branch + Local Autonomy Branch -> Replay / Capsule Summary
+
+Bounded Proposal:
+Scripted Local Proposer -> Risk / Policy Gate -> Reducer / Event Log
 ```
 
 ## Authority Model
@@ -61,6 +64,7 @@ Rust owns deterministic kernel semantics:
 - policy validation;
 - deterministic telemetry/risk assessment;
 - deterministic comparative branch orchestration;
+- deterministic bounded proposal suggestions;
 - reducer and world-state transition rules;
 - event recording;
 - replay;
@@ -87,6 +91,12 @@ emit scheduler output, or request worker actions.
 Accepted proposals become kernel lifecycle records only through explicit
 objective, decision, task, and assignment events. They do not execute actions
 directly.
+
+The bounded proposal layer is a separate scripted/local suggestion path. It can
+suggest stop, wait, or bounded action proposals based on deterministic context
+such as telemetry and risk. These suggestions are audit facts and do not execute
+actions directly. Accepted action proposals still pass through risk, policy, and
+reducer paths.
 
 ## Scheduler and Policy Boundary
 
@@ -153,8 +163,8 @@ policy, proposal, replay, or artifact logic.
   construction helpers.
 - `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
   capsules, verification, manifests, operator reports, continuous runs,
-  delayed-command latency runs, telemetry/risk runs, comparative runs, and
-  scenario runners.
+  delayed-command latency runs, telemetry/risk runs, comparative runs, bounded
+  proposal runs, and scenario runners.
 - `autonomy-cli`: deterministic process boundary for known scenario execution and
   evidence export.
 
@@ -176,6 +186,7 @@ V1 is intentionally narrow:
 - no networking or HTTP;
 - no persistence system;
 - no live LLM/provider calls;
+- no live intelligence layer or autonomous planner;
 - no production distributed runtime;
 - no graph viewer or dashboard;
 - no cryptographic signing or tamper-proof audit;

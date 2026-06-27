@@ -8,6 +8,7 @@ use autonomy_sim::{
 };
 
 use crate::{
+    bounded_proposal::bounded_proposal_label,
     event_log::{EventEnvelope, EventKind},
     run_capsule::{run_capsule_for_scenario, EventSummary, StateSummary},
     scenario::{
@@ -539,6 +540,28 @@ fn notable_event_from_event(event: &EventEnvelope) -> Option<OperatorNotableEven
                 risk_assessment_label(assessment)
             ),
         )),
+        EventKind::BoundedProposalSuggested { decision } => Some(notable(
+            event.id.value(),
+            format!(
+                "BoundedProposalSuggested {} reason={}.",
+                bounded_proposal_label(&decision.proposal),
+                decision.reason
+            ),
+        )),
+        EventKind::BoundedProposalRejected { proposal, reason } => Some(notable(
+            event.id.value(),
+            format!(
+                "BoundedProposalRejected {} reason={reason}.",
+                bounded_proposal_label(proposal)
+            ),
+        )),
+        EventKind::BoundedProposalApplied { proposal } => Some(notable(
+            event.id.value(),
+            format!(
+                "BoundedProposalApplied {}.",
+                bounded_proposal_label(proposal)
+            ),
+        )),
         EventKind::SchedulerEmitted {
             assignment_id,
             outcome,
@@ -582,6 +605,7 @@ fn notable_event_from_event(event: &EventEnvelope) -> Option<OperatorNotableEven
         | EventKind::TaskCreated { .. }
         | EventKind::TaskAssigned { .. }
         | EventKind::RiskAssessed { .. }
+        | EventKind::BoundedProposalAccepted { .. }
         | EventKind::PolicyAccepted { .. }
         | EventKind::ActionRequested { .. } => None,
     }

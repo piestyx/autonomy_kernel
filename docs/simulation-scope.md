@@ -52,6 +52,10 @@ WP23 adds `manual-vs-autonomy-risk`, a deterministic comparative run. It execute
 control and bounded local autonomy branches from the same initial world and telemetry schedule,
 then compares their replay-verified branch summaries.
 
+WP24 adds `bounded-proposal-risk`, a deterministic bounded proposal run. It uses a scripted local
+proposal source to suggest stop/wait/action decisions from deterministic telemetry and risk context,
+while keeping risk, policy, reducer, replay, and evidence authority in the kernel.
+
 ## Included in V1
 
 V1 includes:
@@ -82,6 +86,7 @@ V1 includes:
 - Deterministic delayed-command latency queue and latency-manual-mining run.
 - Deterministic telemetry/risk model and risk-shift-mining run.
 - Deterministic manual-vs-autonomy comparative run using delayed commands and telemetry/risk.
+- Deterministic bounded proposal run using scripted local suggestions under kernel gates.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -112,6 +117,7 @@ V1 excludes:
 - Real sensor telemetry, stochastic risk scoring, autonomous intervention comparison, or
   intelligence-driven replanning.
 - Live intelligence, AI planning, real operator transport, or production autonomy control.
+- Bounded proposal sources that execute actions directly or bypass risk, policy, and reducer gates.
 
 ## Initial Scenario Shape
 
@@ -141,6 +147,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Tick-based delayed command eligibility for manual/operator command modelling.
 - Tick-based telemetry updates and risk blocking before reducer mutation.
 - Branch comparison for delayed manual control versus bounded deterministic local autonomy.
+- Scripted advisory proposal generation under deterministic risk context.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

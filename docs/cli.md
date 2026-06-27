@@ -15,6 +15,7 @@ WP20 adds bounded deterministic continuous-run commands.
 WP21 adds deterministic delayed-command latency-run commands.
 WP22 adds deterministic telemetry/risk-run commands.
 WP23 adds deterministic comparative-run commands.
+WP24 adds deterministic bounded-proposal-run commands.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -100,6 +101,13 @@ cargo run -p autonomy-cli -- list-comparative-runs
 cargo run -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
 ```
 
+List and run deterministic bounded proposal models:
+
+```bash
+cargo run -p autonomy-cli -- list-proposal-runs
+cargo run -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -147,6 +155,9 @@ tick, stop reason, and capsule fingerprint.
 Comparative run output is deterministic and reports the paired manual-delayed and local-autonomy
 branch summaries: replay status, objective status, risk blocks, delayed command counts, event
 counts, final ticks, stop reasons, capsule fingerprints, and the comparative outcome.
+
+Proposal run output is deterministic and reports proposal suggestion, acceptance, rejection, risk
+block, replay, objective, event, final tick, stop reason, and capsule fingerprint fields.
 
 ## Output Determinism
 
@@ -237,6 +248,9 @@ The current exit code mapping is:
 8 = operator report failed
 9 = continuous run failed
 10 = latency run failed
+11 = risk run failed
+12 = comparative run failed
+13 = proposal run failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.

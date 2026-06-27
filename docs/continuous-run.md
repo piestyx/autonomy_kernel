@@ -21,7 +21,9 @@ same evidence spine. WP22 adds a separate telemetry/risk path that can block an
 action before reducer mutation when deterministic conditions shift. Continuous
 runs themselves still do not add stochastic behavior, real-time scheduling,
 networking, persistence, or an intelligence layer. WP23 adds a separate
-comparative run over the same deterministic evidence spine.
+comparative run over the same deterministic evidence spine. WP24 adds a
+separate bounded proposal path for scripted advisory suggestions under kernel
+gates.
 
 ## Continuous Mining
 
@@ -112,6 +114,7 @@ Continuous runs do not add:
 - a live LLM/provider integration;
 - stochastic environment behavior;
 - telemetry/risk assessment;
+- bounded proposal execution;
 - branch comparison;
 - competing worlds;
 - real-time scheduling;

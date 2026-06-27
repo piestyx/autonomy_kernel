@@ -18,7 +18,8 @@ policy-allowed and mechanically valid?
 This prepares the project for later manual-vs-autonomy comparison work. It does
 not implement real sensors, networking, stochastic telemetry, real-time delay, or
 an intelligence layer. WP23 uses this risk model in a deterministic comparison
-between delayed manual commands and bounded local autonomy.
+between delayed manual commands and bounded local autonomy. WP24 also uses this
+risk model to drive a scripted bounded proposal source.
 
 ## Model
 
@@ -116,6 +117,7 @@ WP22 does not add:
 - networking or operator transport;
 - automatic intervention comparison;
 - live intelligence or autonomous planning;
+- proposal sources that bypass risk, policy, or reducer authority;
 - live LLM/provider calls;
 - persistence;
 - UI/dashboard/TUI.

@@ -1,7 +1,12 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::{command_latency::DelayedCommand, risk::RiskAssessment, telemetry::TelemetryUpdate};
+use crate::{
+    bounded_proposal::{BoundedProposal, ProposalDecision},
+    command_latency::DelayedCommand,
+    risk::RiskAssessment,
+    telemetry::TelemetryUpdate,
+};
 use autonomy_core::{AssignmentId, EventId, SimError, Tick, WorkerId};
 use autonomy_sim::{
     apply_action, parse_proposal_text, schedule_next_action, validate_action_policy,
@@ -35,6 +40,19 @@ pub enum EventKind {
     RiskBlockedAction {
         action: WorkerAction,
         assessment: RiskAssessment,
+    },
+    BoundedProposalSuggested {
+        decision: ProposalDecision,
+    },
+    BoundedProposalAccepted {
+        proposal: BoundedProposal,
+    },
+    BoundedProposalRejected {
+        proposal: BoundedProposal,
+        reason: &'static str,
+    },
+    BoundedProposalApplied {
+        proposal: BoundedProposal,
     },
     ProposalReceived {
         text: String,
@@ -112,6 +130,10 @@ impl EventKind {
             | Self::TelemetryUpdated { .. }
             | Self::RiskAssessed { .. }
             | Self::RiskBlockedAction { .. }
+            | Self::BoundedProposalSuggested { .. }
+            | Self::BoundedProposalAccepted { .. }
+            | Self::BoundedProposalRejected { .. }
+            | Self::BoundedProposalApplied { .. }
             | Self::ObjectiveAccepted { .. }
             | Self::ProposalReceived { .. }
             | Self::ProposalParsed { .. }
@@ -393,6 +415,42 @@ pub fn record_risk_blocked_action(
     assessment: RiskAssessment,
 ) -> EventEnvelope {
     log.append(tick, EventKind::RiskBlockedAction { action, assessment })
+}
+
+pub fn record_bounded_proposal_suggested(
+    log: &mut EventLog,
+    tick: Tick,
+    decision: ProposalDecision,
+) -> EventEnvelope {
+    log.append(tick, EventKind::BoundedProposalSuggested { decision })
+}
+
+pub fn record_bounded_proposal_accepted(
+    log: &mut EventLog,
+    tick: Tick,
+    proposal: BoundedProposal,
+) -> EventEnvelope {
+    log.append(tick, EventKind::BoundedProposalAccepted { proposal })
+}
+
+pub fn record_bounded_proposal_rejected(
+    log: &mut EventLog,
+    tick: Tick,
+    proposal: BoundedProposal,
+    reason: &'static str,
+) -> EventEnvelope {
+    log.append(
+        tick,
+        EventKind::BoundedProposalRejected { proposal, reason },
+    )
+}
+
+pub fn record_bounded_proposal_applied(
+    log: &mut EventLog,
+    tick: Tick,
+    proposal: BoundedProposal,
+) -> EventEnvelope {
+    log.append(tick, EventKind::BoundedProposalApplied { proposal })
 }
 
 pub fn record_proposal_parsed(

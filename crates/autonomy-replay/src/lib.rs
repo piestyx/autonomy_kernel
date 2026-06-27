@@ -1,4 +1,5 @@
 pub mod artifact;
+pub mod bounded_proposal;
 pub mod causal_graph;
 pub mod command_latency;
 pub mod comparative_run;
@@ -17,6 +18,12 @@ pub mod verifier;
 pub use artifact::{
     build_causal_artifact, export_artifact_lines, export_artifact_text,
     proposal_adapter_causal_artifact, scheduled_mining_causal_artifact, CausalArtifact,
+};
+pub use bounded_proposal::{
+    bounded_proposal_label, reject_bounded_proposal_without_mutation, risk_aware_scripted_proposer,
+    run_bounded_proposal_risk, run_proposal, supported_proposal_run_names, BoundedProposal,
+    ProposalContext, ProposalDecision, ProposalRunConfig, ProposalRunError, ProposalRunResult,
+    ProposalRunStatus, ProposalRunStopReason, ProposalSource,
 };
 pub use causal_graph::{
     build_causal_graph, export_causal_graph_lines, export_causal_graph_text, CausalEdge,
@@ -39,7 +46,9 @@ pub use continuous_run::{
 };
 pub use event_log::{
     assignment_for_action_event, events_for_assignment, parse_validate_and_record_proposal,
-    record_action, record_action_with_context, record_action_with_policy, record_command_applied,
+    record_action, record_action_with_context, record_action_with_policy,
+    record_bounded_proposal_accepted, record_bounded_proposal_applied,
+    record_bounded_proposal_rejected, record_bounded_proposal_suggested, record_command_applied,
     record_command_submitted, record_decision_emitted, record_objective_accepted,
     record_proposal_accepted, record_proposal_parsed, record_proposal_rejected,
     record_proposal_text, record_risk_assessed, record_risk_blocked_action, record_scheduled_step,

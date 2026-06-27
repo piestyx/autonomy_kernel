@@ -124,6 +124,10 @@ pub fn replay_events(
             | EventKind::TelemetryUpdated { .. }
             | EventKind::RiskAssessed { .. }
             | EventKind::RiskBlockedAction { .. }
+            | EventKind::BoundedProposalSuggested { .. }
+            | EventKind::BoundedProposalAccepted { .. }
+            | EventKind::BoundedProposalRejected { .. }
+            | EventKind::BoundedProposalApplied { .. }
             | EventKind::ProposalReceived { .. }
             | EventKind::ProposalParsed { .. }
             | EventKind::ProposalAccepted { .. }
