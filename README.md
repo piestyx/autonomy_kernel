@@ -58,6 +58,7 @@ The repository currently includes:
 - a bounded deterministic continuous run loop with `continuous-mining`;
 - a deterministic delayed-command latency run with `latency-manual-mining`;
 - a deterministic telemetry/risk run with `risk-shift-mining`;
+- a deterministic comparative run with `manual-vs-autonomy-risk`;
 - a Rust CLI boundary for scenario execution and evidence export;
 - an optional BEAM adapter that supervises and invokes the Rust CLI through an
   allowlisted process boundary;
@@ -127,6 +128,8 @@ cargo run -p autonomy-cli -- list-latency-runs
 cargo run -p autonomy-cli -- run-latency latency-manual-mining 10 3
 cargo run -p autonomy-cli -- list-risk-runs
 cargo run -p autonomy-cli -- run-risk risk-shift-mining 10
+cargo run -p autonomy-cli -- list-comparative-runs
+cargo run -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
 ```
 
 Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
@@ -154,6 +157,8 @@ Autonomy Kernel V1 provides several derived evidence formats:
   tick-based eligibility, replay verification, and capsule fingerprints.
 - **Risk run results**: bounded deterministic telemetry/risk runs where changing
   tick-based conditions can block an action before reducer mutation.
+- **Comparative run results**: paired deterministic branch summaries comparing
+  delayed manual control with bounded local autonomy under the same risk shift.
 
 Artifacts and reports are exported to stdout by default. The current repository
 does not implement a persistence system.

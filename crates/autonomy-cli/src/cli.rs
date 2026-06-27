@@ -5,23 +5,25 @@ use autonomy_core::Tick;
 use autonomy_replay::{
     build_causal_artifact, build_operator_report, export_artifact_lines, export_artifact_text,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
-    export_run_capsule_text, run_capsule_for_scenario, run_continuous, run_latency,
-    run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_risk, run_scheduled_mining,
-    run_worker_failure_recovery, scenario_manifest, supported_continuous_run_names,
-    supported_latency_run_names, supported_risk_run_names, supported_scenario_names,
-    validate_scenario_against_manifest, verify_scenario_evidence, ContinuousRunConfig,
-    ContinuousRunError, ContinuousRunResult, LatencyRunConfig, LatencyRunError, LatencyRunResult,
-    OperatorReport, OperatorReportError, RiskRunConfig, RiskRunError, RiskRunResult, ScenarioError,
-    ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
-    VerificationError, VerificationReport,
+    export_run_capsule_text, run_capsule_for_scenario, run_comparative, run_continuous,
+    run_latency, run_mining_bootstrap, run_policy_gate, run_proposal_adapter, run_risk,
+    run_scheduled_mining, run_worker_failure_recovery, scenario_manifest,
+    supported_comparative_run_names, supported_continuous_run_names, supported_latency_run_names,
+    supported_risk_run_names, supported_scenario_names, validate_scenario_against_manifest,
+    verify_scenario_evidence, ComparativeRunConfig, ComparativeRunError, ComparativeRunResult,
+    ContinuousRunConfig, ContinuousRunError, ContinuousRunResult, LatencyRunConfig,
+    LatencyRunError, LatencyRunResult, OperatorReport, OperatorReportError, RiskRunConfig,
+    RiskRunError, RiskRunResult, ScenarioError, ScenarioManifest, ScenarioManifestValidation,
+    ScenarioRegistryError, ScenarioRun, VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
 use crate::output::{
-    render_artifact_export, render_continuous_run_list, render_continuous_run_result,
-    render_latency_run_list, render_latency_run_result, render_risk_run_list,
-    render_risk_run_result, render_scenario_list, render_scenario_manifest,
-    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
+    render_artifact_export, render_comparative_run_list, render_comparative_run_result,
+    render_continuous_run_list, render_continuous_run_result, render_latency_run_list,
+    render_latency_run_result, render_risk_run_list, render_risk_run_result, render_scenario_list,
+    render_scenario_manifest, render_scenario_manifest_validation, render_scenario_summary,
+    render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -36,6 +38,7 @@ pub const EXIT_OPERATOR_REPORT_FAILED: i32 = 8;
 pub const EXIT_CONTINUOUS_RUN_FAILED: i32 = 9;
 pub const EXIT_LATENCY_RUN_FAILED: i32 = 10;
 pub const EXIT_RISK_RUN_FAILED: i32 = 11;
+pub const EXIT_COMPARATIVE_RUN_FAILED: i32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -128,6 +131,9 @@ pub enum CliError {
     InvalidLatencyTicks(String),
     UnsupportedRiskRun(String),
     InvalidRiskMaxSteps(String),
+    UnsupportedComparativeRun(String),
+    InvalidComparativeMaxSteps(String),
+    InvalidComparativeLatencyTicks(String),
 }
 
 impl CliError {
@@ -152,6 +158,9 @@ impl CliError {
                 EXIT_LATENCY_RUN_FAILED
             }
             Self::UnsupportedRiskRun(_) | Self::InvalidRiskMaxSteps(_) => EXIT_RISK_RUN_FAILED,
+            Self::UnsupportedComparativeRun(_)
+            | Self::InvalidComparativeMaxSteps(_)
+            | Self::InvalidComparativeLatencyTicks(_) => EXIT_COMPARATIVE_RUN_FAILED,
         }
     }
 }
@@ -205,6 +214,15 @@ impl fmt::Display for CliError {
             Self::InvalidLatencyTicks(value) => write!(f, "invalid latency ticks '{value}'"),
             Self::UnsupportedRiskRun(name) => write!(f, "unsupported risk run '{name}'"),
             Self::InvalidRiskMaxSteps(value) => write!(f, "invalid risk max steps '{value}'"),
+            Self::UnsupportedComparativeRun(name) => {
+                write!(f, "unsupported comparative run '{name}'")
+            }
+            Self::InvalidComparativeMaxSteps(value) => {
+                write!(f, "invalid comparative max steps '{value}'")
+            }
+            Self::InvalidComparativeLatencyTicks(value) => {
+                write!(f, "invalid comparative latency ticks '{value}'")
+            }
         }
     }
 }
@@ -227,6 +245,10 @@ pub fn list_risk_runs() -> &'static [&'static str] {
     supported_risk_run_names()
 }
 
+pub fn list_comparative_runs() -> &'static [&'static str] {
+    supported_comparative_run_names()
+}
+
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
     let args: Vec<&str> = args.into_iter().collect();
     match args.as_slice() {
@@ -234,6 +256,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["list-continuous-runs"] => Ok(render_continuous_run_list(list_continuous_runs())),
         ["list-latency-runs"] => Ok(render_latency_run_list(list_latency_runs())),
         ["list-risk-runs"] => Ok(render_risk_run_list(list_risk_runs())),
+        ["list-comparative-runs"] => Ok(render_comparative_run_list(list_comparative_runs())),
         ["run-continuous", name, max_steps] => {
             let result = run_cli_continuous(name, max_steps)?;
             Ok(render_continuous_run_result(&result))
@@ -245,6 +268,10 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["run-risk", name, max_steps] => {
             let result = run_cli_risk(name, max_steps)?;
             Ok(render_risk_run_result(&result))
+        }
+        ["run-comparative", name, max_steps, latency_ticks] => {
+            let result = run_cli_comparative(name, max_steps, latency_ticks)?;
+            Ok(render_comparative_run_result(&result))
         }
         ["run-scenario", name] => {
             let summary = run_cli_scenario(name)?;
@@ -278,7 +305,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -356,6 +383,34 @@ pub fn run_cli_risk(name: &str, max_steps: &str) -> Result<RiskRunResult, CliErr
     })
     .map_err(|error| match error {
         RiskRunError::UnsupportedRiskRun(name) => CliError::UnsupportedRiskRun(name),
+    })
+}
+
+pub fn run_cli_comparative(
+    name: &str,
+    max_steps: &str,
+    latency_ticks: &str,
+) -> Result<ComparativeRunResult, CliError> {
+    if !list_comparative_runs().contains(&name) {
+        return Err(CliError::UnsupportedComparativeRun(name.to_string()));
+    }
+
+    let max_steps = max_steps
+        .parse::<u32>()
+        .map_err(|_| CliError::InvalidComparativeMaxSteps(max_steps.to_string()))?;
+    let latency_ticks = latency_ticks
+        .parse::<u64>()
+        .map_err(|_| CliError::InvalidComparativeLatencyTicks(latency_ticks.to_string()))?;
+
+    run_comparative(ComparativeRunConfig {
+        name: "manual-vs-autonomy-risk",
+        max_steps,
+        latency_ticks,
+    })
+    .map_err(|error| match error {
+        ComparativeRunError::UnsupportedComparativeRun(name) => {
+            CliError::UnsupportedComparativeRun(name)
+        }
     })
 }
 
@@ -481,9 +536,9 @@ mod tests {
         export_cli_operator_report, list_scenarios, run_cli, run_cli_scenario, show_cli_scenario,
         validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat, CliError, CliScenario,
         OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
-        EXIT_CONTINUOUS_RUN_FAILED, EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED,
-        EXIT_OPERATOR_REPORT_FAILED, EXIT_RISK_RUN_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
-        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
+        EXIT_COMPARATIVE_RUN_FAILED, EXIT_CONTINUOUS_RUN_FAILED, EXIT_INVALID_USAGE,
+        EXIT_MANIFEST_VALIDATION_FAILED, EXIT_OPERATOR_REPORT_FAILED, EXIT_RISK_RUN_FAILED,
+        EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -627,6 +682,16 @@ mod tests {
     }
 
     #[test]
+    fn list_comparative_runs_output_is_stable() {
+        let output = run_cli(["list-comparative-runs"]).expect("list should succeed");
+
+        assert_eq!(
+            output,
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n"
+        );
+    }
+
+    #[test]
     fn run_continuous_output_is_deterministic() {
         let first = run_cli(["run-continuous", "continuous-mining", "10"])
             .expect("continuous run should succeed");
@@ -736,6 +801,57 @@ mod tests {
         assert_eq!(
             run_cli(["run-risk", "risk-shift-mining", "ten"]),
             Err(CliError::InvalidRiskMaxSteps("ten".to_string()))
+        );
+    }
+
+    #[test]
+    fn run_comparative_output_is_deterministic() {
+        let first = run_cli(["run-comparative", "manual-vs-autonomy-risk", "10", "3"])
+            .expect("comparative run should succeed");
+        let second = run_cli(["run-comparative", "manual-vs-autonomy-risk", "10", "3"])
+            .expect("comparative run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("comparative_run: manual-vs-autonomy-risk\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("max_steps: 10\n"));
+        assert!(first.contains("latency_ticks: 3\n"));
+        assert!(first.contains("outcome: autonomy_avoided_risk\n"));
+        assert!(first.contains("manual_replay_verified: true\n"));
+        assert!(first.contains("manual_objective_satisfied: false\n"));
+        assert!(first.contains("manual_risk_blocks: 1\n"));
+        assert!(first.contains("manual_commands_submitted: 2\n"));
+        assert!(first.contains("manual_commands_applied: 1\n"));
+        assert!(first.contains("manual_stop_reason: risk_blocked\n"));
+        assert!(first.contains("manual_capsule_fingerprint: fp:"));
+        assert!(first.contains("autonomy_replay_verified: true\n"));
+        assert!(first.contains("autonomy_objective_satisfied: false\n"));
+        assert!(first.contains("autonomy_risk_blocks: 0\n"));
+        assert!(first.contains("autonomy_commands_submitted: 0\n"));
+        assert!(first.contains("autonomy_commands_applied: 0\n"));
+        assert!(first.contains("autonomy_stop_reason: local_autonomy_avoided_risk\n"));
+        assert!(first.contains("autonomy_capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn unsupported_comparative_run_fails_deterministically() {
+        assert_eq!(
+            run_cli(["run-comparative", "missing", "10", "3"]),
+            Err(CliError::UnsupportedComparativeRun("missing".to_string()))
+        );
+    }
+
+    #[test]
+    fn invalid_comparative_args_fail_deterministically() {
+        assert_eq!(
+            run_cli(["run-comparative", "manual-vs-autonomy-risk", "ten", "3"]),
+            Err(CliError::InvalidComparativeMaxSteps("ten".to_string()))
+        );
+        assert_eq!(
+            run_cli(["run-comparative", "manual-vs-autonomy-risk", "10", "three"]),
+            Err(CliError::InvalidComparativeLatencyTicks(
+                "three".to_string()
+            ))
         );
     }
 
@@ -1080,6 +1196,10 @@ mod tests {
             run_cli(["run-risk", "risk-shift-mining"]),
             Err(CliError::InvalidUsage(_))
         ));
+        assert!(matches!(
+            run_cli(["run-comparative", "manual-vs-autonomy-risk", "10"]),
+            Err(CliError::InvalidUsage(_))
+        ));
     }
 
     #[test]
@@ -1150,6 +1270,17 @@ mod tests {
     fn continuous_run_output_does_not_include_absolute_paths_or_timestamps() {
         let output = run_cli(["run-continuous", "continuous-mining", "10"])
             .expect("continuous run should render");
+
+        assert!(!output.contains("/home/"));
+        assert!(!output.contains("Projects/piestyx"));
+        assert!(!output.contains("2026-"));
+        assert!(!output.contains("UTC"));
+    }
+
+    #[test]
+    fn comparative_run_output_does_not_include_absolute_paths_or_timestamps() {
+        let output = run_cli(["run-comparative", "manual-vs-autonomy-risk", "10", "3"])
+            .expect("comparative run should render");
 
         assert!(!output.contains("/home/"));
         assert!(!output.contains("Projects/piestyx"));
@@ -1242,6 +1373,18 @@ mod tests {
         assert_eq!(
             CliError::InvalidRiskMaxSteps("bad".to_string()).exit_code(),
             EXIT_RISK_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedComparativeRun("bad".to_string()).exit_code(),
+            EXIT_COMPARATIVE_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::InvalidComparativeMaxSteps("bad".to_string()).exit_code(),
+            EXIT_COMPARATIVE_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::InvalidComparativeLatencyTicks("bad".to_string()).exit_code(),
+            EXIT_COMPARATIVE_RUN_FAILED
         );
     }
 }

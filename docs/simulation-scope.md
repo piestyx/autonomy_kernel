@@ -48,6 +48,10 @@ WP22 adds `risk-shift-mining`, a deterministic telemetry/risk run. It applies a 
 terrain update, assesses risk before reducer execution, records a risk-blocked mining action, and
 verifies replay of the resulting evidence.
 
+WP23 adds `manual-vs-autonomy-risk`, a deterministic comparative run. It executes delayed manual
+control and bounded local autonomy branches from the same initial world and telemetry schedule,
+then compares their replay-verified branch summaries.
+
 ## Included in V1
 
 V1 includes:
@@ -77,6 +81,7 @@ V1 includes:
 - Bounded deterministic continuous-mining run loop.
 - Deterministic delayed-command latency queue and latency-manual-mining run.
 - Deterministic telemetry/risk model and risk-shift-mining run.
+- Deterministic manual-vs-autonomy comparative run using delayed commands and telemetry/risk.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -106,6 +111,7 @@ V1 excludes:
 - Stochastic environments, real-time latency, competing worlds, or real-time scheduling.
 - Real sensor telemetry, stochastic risk scoring, autonomous intervention comparison, or
   intelligence-driven replanning.
+- Live intelligence, AI planning, real operator transport, or production autonomy control.
 
 ## Initial Scenario Shape
 
@@ -134,6 +140,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Bounded continuous-run execution for repeated deterministic scheduler/policy/action cycles.
 - Tick-based delayed command eligibility for manual/operator command modelling.
 - Tick-based telemetry updates and risk blocking before reducer mutation.
+- Branch comparison for delayed manual control versus bounded deterministic local autonomy.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

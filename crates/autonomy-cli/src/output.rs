@@ -1,7 +1,7 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
-    export_verification_report_text, ContinuousRunResult, LatencyRunResult, RiskRunResult,
-    ScenarioManifest, ScenarioManifestValidation, VerificationReport,
+    export_verification_report_text, ComparativeRunResult, ContinuousRunResult, LatencyRunResult,
+    RiskRunResult, ScenarioManifest, ScenarioManifestValidation, VerificationReport,
 };
 
 use crate::cli::{CliError, CliScenarioSummary};
@@ -38,6 +38,16 @@ pub fn render_latency_run_list(runs: &[&str]) -> String {
 
 pub fn render_risk_run_list(runs: &[&str]) -> String {
     let mut output = String::from("supported_risk_runs:\n");
+    for run in runs {
+        output.push_str("- ");
+        output.push_str(run);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn render_comparative_run_list(runs: &[&str]) -> String {
+    let mut output = String::from("supported_comparative_runs:\n");
     for run in runs {
         output.push_str("- ");
         output.push_str(run);
@@ -125,6 +135,30 @@ pub fn render_latency_run_result(result: &LatencyRunResult) -> String {
     output
 }
 
+pub fn render_comparative_run_result(result: &ComparativeRunResult) -> String {
+    let mut output = String::new();
+    output.push_str("comparative_run: ");
+    output.push_str(&result.name);
+    output.push('\n');
+    output.push_str("status: ");
+    output.push_str(result.status.label());
+    output.push('\n');
+    output.push_str("max_steps: ");
+    output.push_str(&result.max_steps.to_string());
+    output.push('\n');
+    output.push_str("latency_ticks: ");
+    output.push_str(&result.latency_ticks.to_string());
+    output.push('\n');
+    output.push_str("outcome: ");
+    output.push_str(result.outcome.label());
+    output.push_str("\n\n");
+
+    push_branch_result(&mut output, "manual", &result.manual);
+    output.push('\n');
+    push_branch_result(&mut output, "autonomy", &result.autonomy);
+    output
+}
+
 pub fn render_risk_run_result(result: &RiskRunResult) -> String {
     let mut output = String::new();
     output.push_str("risk_run: ");
@@ -164,6 +198,49 @@ pub fn render_risk_run_result(result: &RiskRunResult) -> String {
     output.push_str(&result.capsule_fingerprint);
     output.push('\n');
     output
+}
+
+fn push_branch_result(
+    output: &mut String,
+    prefix: &str,
+    branch: &autonomy_replay::ComparativeBranchResult,
+) {
+    output.push_str(prefix);
+    output.push_str("_replay_verified: ");
+    output.push_str(bool_label(branch.replay_verified));
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_objective_satisfied: ");
+    output.push_str(bool_label(branch.objective_satisfied));
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_risk_blocks: ");
+    output.push_str(&branch.risk_blocks.to_string());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_commands_submitted: ");
+    output.push_str(&branch.commands_submitted.to_string());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_commands_applied: ");
+    output.push_str(&branch.commands_applied.to_string());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_events: ");
+    output.push_str(&branch.event_count.to_string());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_final_tick: ");
+    output.push_str(&branch.final_tick.to_string());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_stop_reason: ");
+    output.push_str(branch.stop_reason.label());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_capsule_fingerprint: ");
+    output.push_str(&branch.capsule_fingerprint);
+    output.push('\n');
 }
 
 pub fn render_scenario_summary(summary: &CliScenarioSummary) -> String {
@@ -224,8 +301,8 @@ mod tests {
     use crate::{
         cli::{CliError, CliScenarioSummary},
         output::{
-            render_continuous_run_list, render_error, render_latency_run_list,
-            render_risk_run_list, render_scenario_summary,
+            render_comparative_run_list, render_continuous_run_list, render_error,
+            render_latency_run_list, render_risk_run_list, render_scenario_summary,
         },
     };
 
@@ -274,6 +351,14 @@ mod tests {
         assert_eq!(
             render_risk_run_list(&["risk-shift-mining"]),
             "supported_risk_runs:\n- risk-shift-mining\n"
+        );
+    }
+
+    #[test]
+    fn comparative_run_list_output_is_stable() {
+        assert_eq!(
+            render_comparative_run_list(&["manual-vs-autonomy-risk"]),
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n"
         );
     }
 }

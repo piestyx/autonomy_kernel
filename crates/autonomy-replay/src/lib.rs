@@ -1,6 +1,7 @@
 pub mod artifact;
 pub mod causal_graph;
 pub mod command_latency;
+pub mod comparative_run;
 pub mod continuous_run;
 pub mod event_log;
 pub mod operator_report;
@@ -25,6 +26,11 @@ pub use command_latency::{
     latency_run_capsule, run_latency, run_latency_manual_mining, supported_latency_run_names,
     CommandSource, DelayedCommand, DelayedCommandId, DelayedCommandQueue, LatencyRunConfig,
     LatencyRunError, LatencyRunResult, LatencyRunStatus, LatencyRunStopReason, OperatorCommand,
+};
+pub use comparative_run::{
+    run_comparative, run_manual_vs_autonomy_risk, supported_comparative_run_names,
+    ComparativeBranchResult, ComparativeBranchStopReason, ComparativeOutcome, ComparativeRunConfig,
+    ComparativeRunError, ComparativeRunResult, ComparativeRunStatus, ControlMode,
 };
 pub use continuous_run::{
     continuous_run_capsule, run_continuous, run_continuous_mining, supported_continuous_run_names,

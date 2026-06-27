@@ -46,6 +46,9 @@ Delayed Command Queue -> Policy Gate -> Reducer / Event Log
 
 Risk:
 Telemetry Updates -> Risk Gate -> Reducer / Event Log
+
+Comparative:
+Manual Delayed Branch + Local Autonomy Branch -> Replay / Capsule Summary
 ```
 
 ## Authority Model
@@ -57,6 +60,7 @@ Rust owns deterministic kernel semantics:
 - scheduler output for existing assignments;
 - policy validation;
 - deterministic telemetry/risk assessment;
+- deterministic comparative branch orchestration;
 - reducer and world-state transition rules;
 - event recording;
 - replay;
@@ -149,7 +153,8 @@ policy, proposal, replay, or artifact logic.
   construction helpers.
 - `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
   capsules, verification, manifests, operator reports, continuous runs,
-  delayed-command latency runs, telemetry/risk runs, and scenario runners.
+  delayed-command latency runs, telemetry/risk runs, comparative runs, and
+  scenario runners.
 - `autonomy-cli`: deterministic process boundary for known scenario execution and
   evidence export.
 
@@ -180,3 +185,5 @@ V1 is intentionally narrow:
   simulation, or autonomy-vs-manual comparison layer.
 - no real sensor telemetry, stochastic risk model, or autonomous intervention
   comparison layer.
+- no live intelligence layer; local autonomy in comparative runs is scripted
+  bounded deterministic control.

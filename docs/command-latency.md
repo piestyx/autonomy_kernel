@@ -18,6 +18,8 @@ This prepares the project for later manual-vs-autonomy comparison work. It does
 not implement networking, real-time delay, competing worlds, or
 intelligence-driven intervention. WP22 adds deterministic telemetry/risk as a
 separate model; latency itself remains a tick-based command eligibility layer.
+WP23 combines delayed commands with telemetry/risk in a deterministic
+comparative run, without adding live operator transport or real-time delays.
 
 ## Tick-Based Delay
 
@@ -119,4 +121,5 @@ The deterministic latency model does not add:
 - autonomous replanning;
 - competing-world simulation;
 - stochastic telemetry or risk scoring;
+- live autonomy-vs-manual control;
 - persistence or UI.
