@@ -56,6 +56,10 @@ WP24 adds `bounded-proposal-risk`, a deterministic bounded proposal run. It uses
 proposal source to suggest stop/wait/action decisions from deterministic telemetry and risk context,
 while keeping risk, policy, reducer, replay, and evidence authority in the kernel.
 
+WP25 adds `latency-risk-demo`, a deterministic demo report bundle. It summarizes the
+manual-vs-autonomy comparative run and bounded proposal run for human inspection without adding a
+new execution path.
+
 ## Included in V1
 
 V1 includes:
@@ -87,6 +91,7 @@ V1 includes:
 - Deterministic telemetry/risk model and risk-shift-mining run.
 - Deterministic manual-vs-autonomy comparative run using delayed commands and telemetry/risk.
 - Deterministic bounded proposal run using scripted local suggestions under kernel gates.
+- Deterministic demo report bundle for latency/risk evidence summaries.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -118,6 +123,7 @@ V1 excludes:
   intelligence-driven replanning.
 - Live intelligence, AI planning, real operator transport, or production autonomy control.
 - Bounded proposal sources that execute actions directly or bypass risk, policy, and reducer gates.
+- Dashboard-style demo reporting or file persistence by default.
 
 ## Initial Scenario Shape
 
@@ -148,6 +154,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Tick-based telemetry updates and risk blocking before reducer mutation.
 - Branch comparison for delayed manual control versus bounded deterministic local autonomy.
 - Scripted advisory proposal generation under deterministic risk context.
+- Concise demo reporting derived from existing evidence.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

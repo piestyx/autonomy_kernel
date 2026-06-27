@@ -34,6 +34,7 @@ Event Log
     +--> Fingerprints
     +--> Verification Report
     +--> Operator Report
+    +--> Demo Report
 
 Optional:
 BEAM Adapter -> Rust CLI -> Kernel Scenarios / Evidence Artifacts
@@ -69,7 +70,7 @@ Rust owns deterministic kernel semantics:
 - event recording;
 - replay;
 - causal artifacts, run capsules, fingerprints, verification reports, scenario
-  manifests, and operator reports.
+  manifests, operator reports, and demo reports.
 
 The BEAM adapter supervises adapter-level processes only. It invokes the Rust CLI
 for allowlisted requests and does not own state, policy, scheduler, proposal,
@@ -140,6 +141,8 @@ streams:
 - verification reports check internal consistency of known scenario evidence;
 - scenario manifests record expected outcomes and supported commands;
 - operator reports summarize scenario evidence for human review.
+- demo reports combine selected evidence summaries into concise side-by-side
+  demonstration reports.
 
 These outputs are derived evidence. They do not mutate state, append events, or
 authorize execution.
@@ -164,7 +167,7 @@ policy, proposal, replay, or artifact logic.
 - `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
   capsules, verification, manifests, operator reports, continuous runs,
   delayed-command latency runs, telemetry/risk runs, comparative runs, bounded
-  proposal runs, and scenario runners.
+  proposal runs, demo reports, and scenario runners.
 - `autonomy-cli`: deterministic process boundary for known scenario execution and
   evidence export.
 

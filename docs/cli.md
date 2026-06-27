@@ -16,6 +16,7 @@ WP21 adds deterministic delayed-command latency-run commands.
 WP22 adds deterministic telemetry/risk-run commands.
 WP23 adds deterministic comparative-run commands.
 WP24 adds deterministic bounded-proposal-run commands.
+WP25 adds deterministic demo-report bundle commands.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -108,6 +109,14 @@ cargo run -p autonomy-cli -- list-proposal-runs
 cargo run -p autonomy-cli -- run-proposal bounded-proposal-risk 10
 ```
 
+List and generate deterministic demo reports:
+
+```bash
+cargo run -p autonomy-cli -- list-demo-reports
+cargo run -p autonomy-cli -- demo-report latency-risk-demo markdown
+cargo run -p autonomy-cli -- demo-report latency-risk-demo lines
+```
+
 ## Supported Scenarios
 
 The scenario list is stable:
@@ -158,6 +167,10 @@ counts, final ticks, stop reasons, capsule fingerprints, and the comparative out
 
 Proposal run output is deterministic and reports proposal suggestion, acceptance, rejection, risk
 block, replay, objective, event, final tick, stop reason, and capsule fingerprint fields.
+
+Demo report output is deterministic and summarizes the manual delayed branch, local autonomy
+branch, bounded proposal run, replay status, stop reasons, and capsule fingerprints without dumping
+full capsules or artifacts.
 
 ## Output Determinism
 
@@ -251,6 +264,7 @@ The current exit code mapping is:
 11 = risk run failed
 12 = comparative run failed
 13 = proposal run failed
+14 = demo report failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.
@@ -267,6 +281,7 @@ The CLI does not:
 - Verify arbitrary imported evidence files.
 - Load arbitrary scenario manifests.
 - Persist operator reports to files by default.
+- Persist demo reports to files by default.
 - Add real-time latency, networking-backed command delivery, or continuous-run persistence.
 - Sign capsules or provide tamper-resistance guarantees.
 - Provide an interactive UI.

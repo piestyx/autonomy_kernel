@@ -3,28 +3,31 @@ use std::fmt;
 
 use autonomy_core::Tick;
 use autonomy_replay::{
-    build_causal_artifact, build_operator_report, export_artifact_lines, export_artifact_text,
+    build_causal_artifact, build_demo_report, build_operator_report, export_artifact_lines,
+    export_artifact_text, export_demo_report_lines, export_demo_report_markdown,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
     export_run_capsule_text, run_capsule_for_scenario, run_comparative, run_continuous,
     run_latency, run_mining_bootstrap, run_policy_gate, run_proposal, run_proposal_adapter,
     run_risk, run_scheduled_mining, run_worker_failure_recovery, scenario_manifest,
-    supported_comparative_run_names, supported_continuous_run_names, supported_latency_run_names,
-    supported_proposal_run_names, supported_risk_run_names, supported_scenario_names,
-    validate_scenario_against_manifest, verify_scenario_evidence, ComparativeRunConfig,
-    ComparativeRunError, ComparativeRunResult, ContinuousRunConfig, ContinuousRunError,
-    ContinuousRunResult, LatencyRunConfig, LatencyRunError, LatencyRunResult, OperatorReport,
-    OperatorReportError, ProposalRunConfig, ProposalRunError, ProposalRunResult, RiskRunConfig,
-    RiskRunError, RiskRunResult, ScenarioError, ScenarioManifest, ScenarioManifestValidation,
-    ScenarioRegistryError, ScenarioRun, VerificationError, VerificationReport,
+    supported_comparative_run_names, supported_continuous_run_names, supported_demo_report_names,
+    supported_latency_run_names, supported_proposal_run_names, supported_risk_run_names,
+    supported_scenario_names, validate_scenario_against_manifest, verify_scenario_evidence,
+    ComparativeRunConfig, ComparativeRunError, ComparativeRunResult, ContinuousRunConfig,
+    ContinuousRunError, ContinuousRunResult, DemoReport, DemoReportError, LatencyRunConfig,
+    LatencyRunError, LatencyRunResult, OperatorReport, OperatorReportError, ProposalRunConfig,
+    ProposalRunError, ProposalRunResult, RiskRunConfig, RiskRunError, RiskRunResult, ScenarioError,
+    ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
+    VerificationError, VerificationReport,
 };
 use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTSTRAP_STORAGE_ID};
 
 use crate::output::{
     render_artifact_export, render_comparative_run_list, render_comparative_run_result,
-    render_continuous_run_list, render_continuous_run_result, render_latency_run_list,
-    render_latency_run_result, render_proposal_run_list, render_proposal_run_result,
-    render_risk_run_list, render_risk_run_result, render_scenario_list, render_scenario_manifest,
-    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
+    render_continuous_run_list, render_continuous_run_result, render_demo_report_list,
+    render_latency_run_list, render_latency_run_result, render_proposal_run_list,
+    render_proposal_run_result, render_risk_run_list, render_risk_run_result, render_scenario_list,
+    render_scenario_manifest, render_scenario_manifest_validation, render_scenario_summary,
+    render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -41,6 +44,7 @@ pub const EXIT_LATENCY_RUN_FAILED: i32 = 10;
 pub const EXIT_RISK_RUN_FAILED: i32 = 11;
 pub const EXIT_COMPARATIVE_RUN_FAILED: i32 = 12;
 pub const EXIT_PROPOSAL_RUN_FAILED: i32 = 13;
+pub const EXIT_DEMO_REPORT_FAILED: i32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -86,12 +90,28 @@ pub enum OperatorReportFormat {
     Lines,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DemoReportFormat {
+    Markdown,
+    Lines,
+}
+
 impl OperatorReportFormat {
     pub fn parse(value: &str) -> Result<Self, CliError> {
         match value {
             "markdown" => Ok(Self::Markdown),
             "lines" => Ok(Self::Lines),
             _ => Err(CliError::UnsupportedOperatorReportFormat(value.to_string())),
+        }
+    }
+}
+
+impl DemoReportFormat {
+    pub fn parse(value: &str) -> Result<Self, CliError> {
+        match value {
+            "markdown" => Ok(Self::Markdown),
+            "lines" => Ok(Self::Lines),
+            _ => Err(CliError::UnsupportedDemoReportFormat(value.to_string())),
         }
     }
 }
@@ -138,6 +158,8 @@ pub enum CliError {
     InvalidComparativeLatencyTicks(String),
     UnsupportedProposalRun(String),
     InvalidProposalMaxSteps(String),
+    UnsupportedDemoReport(String),
+    UnsupportedDemoReportFormat(String),
 }
 
 impl CliError {
@@ -167,6 +189,9 @@ impl CliError {
             | Self::InvalidComparativeLatencyTicks(_) => EXIT_COMPARATIVE_RUN_FAILED,
             Self::UnsupportedProposalRun(_) | Self::InvalidProposalMaxSteps(_) => {
                 EXIT_PROPOSAL_RUN_FAILED
+            }
+            Self::UnsupportedDemoReport(_) | Self::UnsupportedDemoReportFormat(_) => {
+                EXIT_DEMO_REPORT_FAILED
             }
         }
     }
@@ -234,6 +259,10 @@ impl fmt::Display for CliError {
             Self::InvalidProposalMaxSteps(value) => {
                 write!(f, "invalid proposal max steps '{value}'")
             }
+            Self::UnsupportedDemoReport(name) => write!(f, "unsupported demo report '{name}'"),
+            Self::UnsupportedDemoReportFormat(format) => {
+                write!(f, "unsupported demo report format '{format}'")
+            }
         }
     }
 }
@@ -264,6 +293,10 @@ pub fn list_proposal_runs() -> &'static [&'static str] {
     supported_proposal_run_names()
 }
 
+pub fn list_demo_reports() -> &'static [&'static str] {
+    supported_demo_report_names()
+}
+
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
     let args: Vec<&str> = args.into_iter().collect();
     match args.as_slice() {
@@ -273,6 +306,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["list-risk-runs"] => Ok(render_risk_run_list(list_risk_runs())),
         ["list-comparative-runs"] => Ok(render_comparative_run_list(list_comparative_runs())),
         ["list-proposal-runs"] => Ok(render_proposal_run_list(list_proposal_runs())),
+        ["list-demo-reports"] => Ok(render_demo_report_list(list_demo_reports())),
         ["run-continuous", name, max_steps] => {
             let result = run_cli_continuous(name, max_steps)?;
             Ok(render_continuous_run_result(&result))
@@ -292,6 +326,10 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["run-proposal", name, max_steps] => {
             let result = run_cli_proposal(name, max_steps)?;
             Ok(render_proposal_run_result(&result))
+        }
+        ["demo-report", name, format] => {
+            let format = DemoReportFormat::parse(format)?;
+            export_cli_demo_report(name, format)
         }
         ["run-scenario", name] => {
             let summary = run_cli_scenario(name)?;
@@ -325,7 +363,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, list-proposal-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-proposal <proposal-run-name> <max-steps>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, list-proposal-runs, list-demo-reports, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-proposal <proposal-run-name> <max-steps>, demo-report <demo-report-name> <markdown|lines>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -452,6 +490,25 @@ pub fn run_cli_proposal(name: &str, max_steps: &str) -> Result<ProposalRunResult
     })
 }
 
+pub fn build_cli_demo_report(name: &str) -> Result<DemoReport, CliError> {
+    if !list_demo_reports().contains(&name) {
+        return Err(CliError::UnsupportedDemoReport(name.to_string()));
+    }
+
+    build_demo_report(name).map_err(|error| match error {
+        DemoReportError::UnsupportedDemoReport(name) => CliError::UnsupportedDemoReport(name),
+    })
+}
+
+pub fn export_cli_demo_report(name: &str, format: DemoReportFormat) -> Result<String, CliError> {
+    let report = build_cli_demo_report(name)?;
+
+    Ok(match format {
+        DemoReportFormat::Markdown => export_demo_report_markdown(&report),
+        DemoReportFormat::Lines => export_demo_report_lines(&report),
+    })
+}
+
 pub fn export_cli_artifact(name: &str, format: ArtifactFormat) -> Result<String, CliError> {
     let scenario = CliScenario::parse(name)?;
     let run = run_scenario(scenario).map_err(|error| CliError::ArtifactExportFailed {
@@ -570,14 +627,14 @@ fn summary_from_run(scenario: CliScenario, run: &ScenarioRun) -> CliScenarioSumm
 #[cfg(test)]
 mod tests {
     use super::{
-        build_cli_operator_report, export_cli_artifact, export_cli_capsule,
+        build_cli_demo_report, build_cli_operator_report, export_cli_artifact, export_cli_capsule,
         export_cli_operator_report, list_scenarios, run_cli, run_cli_scenario, show_cli_scenario,
         validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat, CliError, CliScenario,
-        OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
-        EXIT_COMPARATIVE_RUN_FAILED, EXIT_CONTINUOUS_RUN_FAILED, EXIT_INVALID_USAGE,
-        EXIT_MANIFEST_VALIDATION_FAILED, EXIT_OPERATOR_REPORT_FAILED, EXIT_PROPOSAL_RUN_FAILED,
-        EXIT_RISK_RUN_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
-        EXIT_VERIFICATION_FAILED,
+        DemoReportFormat, OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
+        EXIT_COMPARATIVE_RUN_FAILED, EXIT_CONTINUOUS_RUN_FAILED, EXIT_DEMO_REPORT_FAILED,
+        EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED, EXIT_OPERATOR_REPORT_FAILED,
+        EXIT_PROPOSAL_RUN_FAILED, EXIT_RISK_RUN_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
+        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -738,6 +795,13 @@ mod tests {
             output,
             "supported_proposal_runs:\n- bounded-proposal-risk\n"
         );
+    }
+
+    #[test]
+    fn list_demo_reports_output_is_stable() {
+        let output = run_cli(["list-demo-reports"]).expect("list should succeed");
+
+        assert_eq!(output, "supported_demo_reports:\n- latency-risk-demo\n");
     }
 
     #[test]
@@ -941,6 +1005,43 @@ mod tests {
             run_cli(["run-proposal", "bounded-proposal-risk", "ten"]),
             Err(CliError::InvalidProposalMaxSteps("ten".to_string()))
         );
+    }
+
+    #[test]
+    fn demo_report_markdown_output_is_deterministic() {
+        let first = run_cli(["demo-report", "latency-risk-demo", "markdown"])
+            .expect("demo report should render");
+        let second = run_cli(["demo-report", "latency-risk-demo", "markdown"])
+            .expect("demo report should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("# Demo Report: Latency Risk Demo"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("outcome: autonomy_avoided_risk\n"));
+        assert!(first.contains("| manual_delayed | true | 1 | 2 | risk_blocked | fp:"));
+        assert!(
+            first.contains("| local_autonomy | true | 0 | 0 | local_autonomy_avoided_risk | fp:")
+        );
+        assert!(first.contains("proposals_suggested: 3\n"));
+        assert!(first.contains("stop_reason: proposal_avoided_risk\n"));
+    }
+
+    #[test]
+    fn demo_report_lines_output_is_deterministic() {
+        let first = run_cli(["demo-report", "latency-risk-demo", "lines"])
+            .expect("demo report should render");
+        let second = run_cli(["demo-report", "latency-risk-demo", "lines"])
+            .expect("demo report should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("demo|name|latency-risk-demo\n"));
+        assert!(first.contains("demo|status|passed\n"));
+        assert!(first.contains("manual|delayed_commands|2\n"));
+        assert!(first.contains("manual|risk_blocks|1\n"));
+        assert!(first.contains("autonomy|delayed_commands|0\n"));
+        assert!(first.contains("autonomy|risk_blocks|0\n"));
+        assert!(first.contains("proposal|proposals_suggested|3\n"));
+        assert!(first.contains("proposal|replay_verified|true\n"));
     }
 
     #[test]
@@ -1210,6 +1311,22 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_demo_report_inputs_fail_deterministically() {
+        assert_eq!(
+            build_cli_demo_report("unknown"),
+            Err(CliError::UnsupportedDemoReport("unknown".to_string()))
+        );
+        assert_eq!(
+            DemoReportFormat::parse("html"),
+            Err(CliError::UnsupportedDemoReportFormat("html".to_string()))
+        );
+        assert_eq!(
+            run_cli(["demo-report", "latency-risk-demo", "html"]),
+            Err(CliError::UnsupportedDemoReportFormat("html".to_string()))
+        );
+    }
+
+    #[test]
     fn unsupported_artifact_format_fails_with_stable_error() {
         assert_eq!(
             ArtifactFormat::parse("json"),
@@ -1290,6 +1407,10 @@ mod tests {
         ));
         assert!(matches!(
             run_cli(["run-proposal", "bounded-proposal-risk"]),
+            Err(CliError::InvalidUsage(_))
+        ));
+        assert!(matches!(
+            run_cli(["demo-report", "latency-risk-demo"]),
             Err(CliError::InvalidUsage(_))
         ));
     }
@@ -1389,6 +1510,21 @@ mod tests {
         assert!(!output.contains("Projects/piestyx"));
         assert!(!output.contains("2026-"));
         assert!(!output.contains("UTC"));
+    }
+
+    #[test]
+    fn demo_report_output_does_not_include_absolute_paths_or_timestamps() {
+        for output in [
+            run_cli(["demo-report", "latency-risk-demo", "markdown"])
+                .expect("demo report should render"),
+            run_cli(["demo-report", "latency-risk-demo", "lines"])
+                .expect("demo report should render"),
+        ] {
+            assert!(!output.contains("/home/"));
+            assert!(!output.contains("Projects/piestyx"));
+            assert!(!output.contains("2026-"));
+            assert!(!output.contains("UTC"));
+        }
     }
 
     fn capsule_fingerprint_line(output: &str) -> &str {
@@ -1496,6 +1632,14 @@ mod tests {
         assert_eq!(
             CliError::InvalidProposalMaxSteps("bad".to_string()).exit_code(),
             EXIT_PROPOSAL_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedDemoReport("bad".to_string()).exit_code(),
+            EXIT_DEMO_REPORT_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedDemoReportFormat("bad".to_string()).exit_code(),
+            EXIT_DEMO_REPORT_FAILED
         );
     }
 }

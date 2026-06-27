@@ -20,6 +20,8 @@ This is deterministic simulation only. It does not add live intelligence,
 networking, real sensors, real-time control, or stochastic behavior.
 WP24 adds a separate bounded proposal run that uses scripted local suggestions
 under the same kernel authority model.
+WP25 derives the `latency-risk-demo` report from this comparative run and the
+bounded proposal run.
 
 ## Manual vs Autonomy Risk
 
@@ -130,3 +132,4 @@ Comparative runs do not add:
 intelligence layer.
 
 Bounded proposal runs are documented separately in `docs/bounded-proposal.md`.
+Demo report bundles are documented separately in `docs/demo-report.md`.

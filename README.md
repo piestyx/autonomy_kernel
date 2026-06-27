@@ -55,6 +55,7 @@ The repository currently includes:
 - non-mutating evidence verification reports;
 - deterministic scenario registry manifests;
 - deterministic operator reports;
+- deterministic demo report bundles;
 - a bounded deterministic continuous run loop with `continuous-mining`;
 - a deterministic delayed-command latency run with `latency-manual-mining`;
 - a deterministic telemetry/risk run with `risk-shift-mining`;
@@ -133,6 +134,8 @@ cargo run -p autonomy-cli -- list-comparative-runs
 cargo run -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
 cargo run -p autonomy-cli -- list-proposal-runs
 cargo run -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+cargo run -p autonomy-cli -- list-demo-reports
+cargo run -p autonomy-cli -- demo-report latency-risk-demo markdown
 ```
 
 Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
@@ -164,6 +167,8 @@ Autonomy Kernel V1 provides several derived evidence formats:
   delayed manual control with bounded local autonomy under the same risk shift.
 - **Proposal run results**: deterministic scripted suggestion summaries showing
   advisory stop/wait/action proposals under kernel authority.
+- **Demo reports**: concise side-by-side summaries for demos and README snippets,
+  derived from existing comparative and proposal evidence.
 
 Artifacts and reports are exported to stdout by default. The current repository
 does not implement a persistence system.

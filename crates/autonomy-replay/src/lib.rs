@@ -4,6 +4,7 @@ pub mod causal_graph;
 pub mod command_latency;
 pub mod comparative_run;
 pub mod continuous_run;
+pub mod demo_report;
 pub mod event_log;
 pub mod operator_report;
 pub mod replay;
@@ -43,6 +44,11 @@ pub use continuous_run::{
     continuous_run_capsule, run_continuous, run_continuous_mining, supported_continuous_run_names,
     ContinuousMiningDriver, ContinuousRunConfig, ContinuousRunDriver, ContinuousRunError,
     ContinuousRunResult, ContinuousRunStatus, ContinuousRunStopReason, DriverStep,
+};
+pub use demo_report::{
+    build_demo_report, export_demo_report_lines, export_demo_report_markdown,
+    supported_demo_report_names, DemoBranchComparison, DemoBranchSummary, DemoProposalSummary,
+    DemoReport, DemoReportError, DemoReportStatus,
 };
 pub use event_log::{
     assignment_for_action_event, events_for_assignment, parse_validate_and_record_proposal,

@@ -67,6 +67,16 @@ pub fn render_proposal_run_list(runs: &[&str]) -> String {
     output
 }
 
+pub fn render_demo_report_list(reports: &[&str]) -> String {
+    let mut output = String::from("supported_demo_reports:\n");
+    for report in reports {
+        output.push_str("- ");
+        output.push_str(report);
+        output.push('\n');
+    }
+    output
+}
+
 pub fn render_continuous_run_result(result: &ContinuousRunResult) -> String {
     let mut output = String::new();
     output.push_str("continuous_run: ");
@@ -356,8 +366,8 @@ mod tests {
     use crate::{
         cli::{CliError, CliScenarioSummary},
         output::{
-            render_comparative_run_list, render_continuous_run_list, render_error,
-            render_latency_run_list, render_proposal_run_list, render_risk_run_list,
+            render_comparative_run_list, render_continuous_run_list, render_demo_report_list,
+            render_error, render_latency_run_list, render_proposal_run_list, render_risk_run_list,
             render_scenario_summary,
         },
     };
@@ -423,6 +433,14 @@ mod tests {
         assert_eq!(
             render_proposal_run_list(&["bounded-proposal-risk"]),
             "supported_proposal_runs:\n- bounded-proposal-risk\n"
+        );
+    }
+
+    #[test]
+    fn demo_report_list_output_is_stable() {
+        assert_eq!(
+            render_demo_report_list(&["latency-risk-demo"]),
+            "supported_demo_reports:\n- latency-risk-demo\n"
         );
     }
 }

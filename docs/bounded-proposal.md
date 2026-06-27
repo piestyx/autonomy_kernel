@@ -60,6 +60,9 @@ The run records proposal suggestion, proposal acceptance, telemetry, risk, and
 normal action evidence. The stockpile objective remains unsatisfied, replay
 verifies, and no unsafe reducer mutation occurs.
 
+WP25 derives the `latency-risk-demo` report from this run and the
+`manual-vs-autonomy-risk` comparative run.
+
 ## CLI Usage
 
 List supported proposal runs:
