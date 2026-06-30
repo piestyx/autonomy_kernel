@@ -108,14 +108,19 @@ pub fn export_demo_report_markdown(report: &DemoReport) -> String {
     output.push('\n');
     output.push_str("outcome: ");
     output.push_str(report.comparative.outcome.label());
+    output.push('\n');
+    output.push_str("execution_authority: kernel");
+    output.push('\n');
+    output.push_str("proposal_boundary: advisory_only");
     output.push_str("\n\n");
     output.push_str("## Summary\n\n");
     output.push_str(&report.summary);
     output.push_str("\n\n");
     output.push_str("## Comparison\n\n");
-    output
-        .push_str("| branch | replay | risk_blocks | delayed_commands | stop_reason | capsule |\n");
-    output.push_str("|---|---|---:|---:|---|---|\n");
+    output.push_str(
+        "| branch | control_boundary | replay | risk_blocks | delayed_commands | stop_reason | capsule |\n",
+    );
+    output.push_str("|---|---|---|---:|---:|---|---|\n");
     push_branch_markdown(&mut output, &report.comparative.manual);
     push_branch_markdown(&mut output, &report.comparative.autonomy);
     output.push_str("\n## Bounded Proposal\n\n");
@@ -131,6 +136,8 @@ pub fn export_demo_report_markdown(report: &DemoReport) -> String {
     output.push_str("risk_blocks: ");
     output.push_str(&report.proposal.risk_blocks.to_string());
     output.push('\n');
+    output.push_str("proposal_boundary: advisory_only\n");
+    output.push_str("execution_authority: kernel\n");
     output.push_str("replay_verified: ");
     output.push_str(bool_label(report.proposal.replay_verified));
     output.push('\n');
@@ -160,6 +167,8 @@ pub fn export_demo_report_lines(report: &DemoReport) -> String {
     output.push_str("demo|outcome|");
     output.push_str(report.comparative.outcome.label());
     output.push('\n');
+    output.push_str("demo|execution_authority|kernel\n");
+    output.push_str("demo|proposal_boundary|advisory_only\n");
     push_branch_lines(&mut output, "manual", &report.comparative.manual);
     push_branch_lines(&mut output, "autonomy", &report.comparative.autonomy);
     output.push_str("proposal|proposals_suggested|");
@@ -174,6 +183,8 @@ pub fn export_demo_report_lines(report: &DemoReport) -> String {
     output.push_str("proposal|risk_blocks|");
     output.push_str(&report.proposal.risk_blocks.to_string());
     output.push('\n');
+    output.push_str("proposal|boundary|advisory_only\n");
+    output.push_str("proposal|execution_authority|kernel\n");
     output.push_str("proposal|replay_verified|");
     output.push_str(bool_label(report.proposal.replay_verified));
     output.push('\n');
@@ -265,6 +276,8 @@ fn push_branch_markdown(output: &mut String, branch: &DemoBranchSummary) {
     output.push_str("| ");
     output.push_str(branch.control_mode.label());
     output.push_str(" | ");
+    output.push_str(control_boundary_label(branch.control_mode));
+    output.push_str(" | ");
     output.push_str(bool_label(branch.replay_verified));
     output.push_str(" | ");
     output.push_str(&branch.risk_blocks.to_string());
@@ -281,6 +294,10 @@ fn push_branch_lines(output: &mut String, prefix: &str, branch: &DemoBranchSumma
     output.push_str(prefix);
     output.push_str("|control_mode|");
     output.push_str(branch.control_mode.label());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("|control_boundary|");
+    output.push_str(control_boundary_label(branch.control_mode));
     output.push('\n');
     output.push_str(prefix);
     output.push_str("|replay_verified|");
@@ -328,12 +345,19 @@ fn bool_label(value: bool) -> &'static str {
     }
 }
 
+fn control_boundary_label(control_mode: ControlMode) -> &'static str {
+    match control_mode {
+        ControlMode::ManualDelayed => "delayed_operator_commands",
+        ControlMode::LocalAutonomy => "local_bounded_autonomy",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{
         build_demo_report, export_demo_report_lines, export_demo_report_markdown,
-        validate_scenario_against_manifest, ComparativeOutcome, ControlMode, DemoReportError,
-        DemoReportStatus,
+        scenario_manifest, validate_scenario_against_manifest, ComparativeOutcome, ControlMode,
+        DemoReportError, DemoReportStatus,
     };
 
     #[test]
@@ -393,11 +417,18 @@ mod tests {
 
         assert_eq!(first, second);
         assert!(first.contains("# Demo Report: Latency Risk Demo"));
-        assert!(first.contains("| manual_delayed | true | 1 | 2 | risk_blocked | fp:"));
+        assert!(first.contains("execution_authority: kernel\n"));
+        assert!(first.contains("proposal_boundary: advisory_only\n"));
+        assert!(first.contains(
+            "| manual_delayed | delayed_operator_commands | true | 1 | 2 | risk_blocked | fp:"
+        ));
         assert!(
-            first.contains("| local_autonomy | true | 0 | 0 | local_autonomy_avoided_risk | fp:")
+            first.contains(
+                "| local_autonomy | local_bounded_autonomy | true | 0 | 0 | local_autonomy_avoided_risk | fp:"
+            )
         );
         assert!(first.contains("proposals_suggested: 3"));
+        assert!(first.contains("proposal_boundary: advisory_only\n"));
     }
 
     #[test]
@@ -409,9 +440,14 @@ mod tests {
 
         assert_eq!(first, second);
         assert!(first.contains("demo|name|latency-risk-demo\n"));
+        assert!(first.contains("demo|execution_authority|kernel\n"));
+        assert!(first.contains("demo|proposal_boundary|advisory_only\n"));
+        assert!(first.contains("manual|control_boundary|delayed_operator_commands\n"));
         assert!(first.contains("manual|risk_blocks|1\n"));
+        assert!(first.contains("autonomy|control_boundary|local_bounded_autonomy\n"));
         assert!(first.contains("autonomy|risk_blocks|0\n"));
         assert!(first.contains("proposal|proposals_suggested|3\n"));
+        assert!(first.contains("proposal|boundary|advisory_only\n"));
     }
 
     #[test]
@@ -442,8 +478,10 @@ mod tests {
     fn existing_fixed_fingerprints_remain_valid() {
         let validation = validate_scenario_against_manifest("scheduled-mining")
             .expect("scheduled-mining manifest validates");
+        let manifest = scenario_manifest("scheduled-mining").expect("scheduled-mining manifest");
 
         assert!(validation.passed);
+        assert_eq!(manifest.expected.capsule_fingerprint, "fp:2561cf6285eb36bc");
     }
 
     fn assert_fingerprint(value: &str) {

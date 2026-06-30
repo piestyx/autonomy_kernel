@@ -930,6 +930,10 @@ mod tests {
         assert!(first.contains("max_steps: 10\n"));
         assert!(first.contains("latency_ticks: 3\n"));
         assert!(first.contains("outcome: autonomy_avoided_risk\n"));
+        assert!(first.contains("comparison: delayed_manual_control_vs_local_bounded_autonomy\n"));
+        assert!(first.contains("execution_authority: kernel\n"));
+        assert!(first.contains("manual_control_mode: manual_delayed\n"));
+        assert!(first.contains("manual_control_boundary: delayed_operator_commands\n"));
         assert!(first.contains("manual_replay_verified: true\n"));
         assert!(first.contains("manual_objective_satisfied: false\n"));
         assert!(first.contains("manual_risk_blocks: 1\n"));
@@ -937,6 +941,8 @@ mod tests {
         assert!(first.contains("manual_commands_applied: 1\n"));
         assert!(first.contains("manual_stop_reason: risk_blocked\n"));
         assert!(first.contains("manual_capsule_fingerprint: fp:"));
+        assert!(first.contains("autonomy_control_mode: local_autonomy\n"));
+        assert!(first.contains("autonomy_control_boundary: local_bounded_autonomy\n"));
         assert!(first.contains("autonomy_replay_verified: true\n"));
         assert!(first.contains("autonomy_objective_satisfied: false\n"));
         assert!(first.contains("autonomy_risk_blocks: 0\n"));
@@ -979,6 +985,8 @@ mod tests {
         assert!(first.contains("proposal_run: bounded-proposal-risk\n"));
         assert!(first.contains("status: passed\n"));
         assert!(first.contains("max_steps: 10\n"));
+        assert!(first.contains("proposal_boundary: advisory_only\n"));
+        assert!(first.contains("execution_authority: kernel\n"));
         assert!(first.contains("proposals_suggested: 3\n"));
         assert!(first.contains("proposals_accepted: 3\n"));
         assert!(first.contains("proposals_rejected: 0\n"));
@@ -1018,9 +1026,15 @@ mod tests {
         assert!(first.contains("# Demo Report: Latency Risk Demo"));
         assert!(first.contains("status: passed\n"));
         assert!(first.contains("outcome: autonomy_avoided_risk\n"));
-        assert!(first.contains("| manual_delayed | true | 1 | 2 | risk_blocked | fp:"));
+        assert!(first.contains("execution_authority: kernel\n"));
+        assert!(first.contains("proposal_boundary: advisory_only\n"));
+        assert!(first.contains(
+            "| manual_delayed | delayed_operator_commands | true | 1 | 2 | risk_blocked | fp:"
+        ));
         assert!(
-            first.contains("| local_autonomy | true | 0 | 0 | local_autonomy_avoided_risk | fp:")
+            first.contains(
+                "| local_autonomy | local_bounded_autonomy | true | 0 | 0 | local_autonomy_avoided_risk | fp:"
+            )
         );
         assert!(first.contains("proposals_suggested: 3\n"));
         assert!(first.contains("stop_reason: proposal_avoided_risk\n"));
@@ -1036,11 +1050,16 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.contains("demo|name|latency-risk-demo\n"));
         assert!(first.contains("demo|status|passed\n"));
+        assert!(first.contains("demo|execution_authority|kernel\n"));
+        assert!(first.contains("demo|proposal_boundary|advisory_only\n"));
         assert!(first.contains("manual|delayed_commands|2\n"));
+        assert!(first.contains("manual|control_boundary|delayed_operator_commands\n"));
         assert!(first.contains("manual|risk_blocks|1\n"));
         assert!(first.contains("autonomy|delayed_commands|0\n"));
+        assert!(first.contains("autonomy|control_boundary|local_bounded_autonomy\n"));
         assert!(first.contains("autonomy|risk_blocks|0\n"));
         assert!(first.contains("proposal|proposals_suggested|3\n"));
+        assert!(first.contains("proposal|boundary|advisory_only\n"));
         assert!(first.contains("proposal|replay_verified|true\n"));
     }
 

@@ -60,13 +60,13 @@ without emitting a risk-blocked worker action.
 List supported comparative runs:
 
 ```bash
-cargo run -p autonomy-cli -- list-comparative-runs
+cargo run -q -p autonomy-cli -- list-comparative-runs
 ```
 
 Run the comparative scenario:
 
 ```bash
-cargo run -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
+cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
 ```
 
 The positional arguments are:
@@ -83,7 +83,11 @@ status: passed
 max_steps: 10
 latency_ticks: 3
 outcome: autonomy_avoided_risk
+comparison: delayed_manual_control_vs_local_bounded_autonomy
+execution_authority: kernel
 
+manual_control_mode: manual_delayed
+manual_control_boundary: delayed_operator_commands
 manual_replay_verified: true
 manual_objective_satisfied: false
 manual_risk_blocks: 1
@@ -94,6 +98,8 @@ manual_final_tick: 3
 manual_stop_reason: risk_blocked
 manual_capsule_fingerprint: fp:...
 
+autonomy_control_mode: local_autonomy
+autonomy_control_boundary: local_bounded_autonomy
 autonomy_replay_verified: true
 autonomy_objective_satisfied: false
 autonomy_risk_blocks: 0

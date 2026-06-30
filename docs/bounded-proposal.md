@@ -68,13 +68,13 @@ WP25 derives the `latency-risk-demo` report from this run and the
 List supported proposal runs:
 
 ```bash
-cargo run -p autonomy-cli -- list-proposal-runs
+cargo run -q -p autonomy-cli -- list-proposal-runs
 ```
 
 Run the bounded proposal risk case:
 
 ```bash
-cargo run -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
 ```
 
 Example output:
@@ -83,6 +83,8 @@ Example output:
 proposal_run: bounded-proposal-risk
 status: passed
 max_steps: 10
+proposal_boundary: advisory_only
+execution_authority: kernel
 proposals_suggested: 3
 proposals_accepted: 3
 proposals_rejected: 0

@@ -106,40 +106,39 @@ mix test
 List scenarios:
 
 ```bash
-cargo run -p autonomy-cli -- list-scenarios
+cargo run -q -p autonomy-cli -- list-scenarios
 ```
 
 Run a known scenario:
 
 ```bash
-cargo run -p autonomy-cli -- run-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- run-scenario scheduled-mining
 ```
 
 Export evidence:
 
 ```bash
-cargo run -p autonomy-cli -- export-artifact scheduled-mining text
-cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
-cargo run -p autonomy-cli -- verify-scenario scheduled-mining
-cargo run -p autonomy-cli -- show-scenario scheduled-mining
-cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
-cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
-cargo run -p autonomy-cli -- list-continuous-runs
-cargo run -p autonomy-cli -- run-continuous continuous-mining 10
-cargo run -p autonomy-cli -- list-latency-runs
-cargo run -p autonomy-cli -- run-latency latency-manual-mining 10 3
-cargo run -p autonomy-cli -- list-risk-runs
-cargo run -p autonomy-cli -- run-risk risk-shift-mining 10
-cargo run -p autonomy-cli -- list-comparative-runs
-cargo run -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
-cargo run -p autonomy-cli -- list-proposal-runs
-cargo run -p autonomy-cli -- run-proposal bounded-proposal-risk 10
-cargo run -p autonomy-cli -- list-demo-reports
-cargo run -p autonomy-cli -- demo-report latency-risk-demo markdown
+cargo run -q -p autonomy-cli -- export-artifact scheduled-mining text
+cargo run -q -p autonomy-cli -- export-capsule scheduled-mining lines
+cargo run -q -p autonomy-cli -- verify-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- show-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+cargo run -q -p autonomy-cli -- operator-report scheduled-mining markdown
+cargo run -q -p autonomy-cli -- list-continuous-runs
+cargo run -q -p autonomy-cli -- run-continuous continuous-mining 10
+cargo run -q -p autonomy-cli -- list-latency-runs
+cargo run -q -p autonomy-cli -- run-latency latency-manual-mining 10 3
+cargo run -q -p autonomy-cli -- list-risk-runs
+cargo run -q -p autonomy-cli -- run-risk risk-shift-mining 10
+cargo run -q -p autonomy-cli -- list-comparative-runs
+cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
+cargo run -q -p autonomy-cli -- list-proposal-runs
+cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+cargo run -q -p autonomy-cli -- list-demo-reports
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
 ```
 
-Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
-demos.
+The examples use `cargo run -q` so captured stdout contains only CLI output.
 
 ## Evidence Artifacts
 

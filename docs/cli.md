@@ -25,96 +25,96 @@ WP12 connects the optional BEAM adapter to this CLI through a controlled process
 List supported scenarios:
 
 ```bash
-cargo run -p autonomy-cli -- list-scenarios
+cargo run -q -p autonomy-cli -- list-scenarios
 ```
 
 Run a supported scenario:
 
 ```bash
-cargo run -p autonomy-cli -- run-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- run-scenario scheduled-mining
 ```
 
 Export a causal artifact:
 
 ```bash
-cargo run -p autonomy-cli -- export-artifact scheduled-mining text
-cargo run -p autonomy-cli -- export-artifact scheduled-mining lines
+cargo run -q -p autonomy-cli -- export-artifact scheduled-mining text
+cargo run -q -p autonomy-cli -- export-artifact scheduled-mining lines
 ```
 
 Export a run capsule:
 
 ```bash
-cargo run -p autonomy-cli -- export-capsule scheduled-mining text
-cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
+cargo run -q -p autonomy-cli -- export-capsule scheduled-mining text
+cargo run -q -p autonomy-cli -- export-capsule scheduled-mining lines
 ```
 
 Verify known scenario evidence:
 
 ```bash
-cargo run -p autonomy-cli -- verify-scenario scheduled-mining
-cargo run -p autonomy-cli -- verify-scenario proposal-adapter
+cargo run -q -p autonomy-cli -- verify-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- verify-scenario proposal-adapter
 ```
 
 Show scenario manifest metadata:
 
 ```bash
-cargo run -p autonomy-cli -- show-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- show-scenario scheduled-mining
 ```
 
 Validate scenario evidence against the manifest:
 
 ```bash
-cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+cargo run -q -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 ```
 
 Generate an operator report:
 
 ```bash
-cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
-cargo run -p autonomy-cli -- operator-report scheduled-mining lines
+cargo run -q -p autonomy-cli -- operator-report scheduled-mining markdown
+cargo run -q -p autonomy-cli -- operator-report scheduled-mining lines
 ```
 
 List and run continuous deterministic runs:
 
 ```bash
-cargo run -p autonomy-cli -- list-continuous-runs
-cargo run -p autonomy-cli -- run-continuous continuous-mining 10
+cargo run -q -p autonomy-cli -- list-continuous-runs
+cargo run -q -p autonomy-cli -- run-continuous continuous-mining 10
 ```
 
 List and run deterministic latency models:
 
 ```bash
-cargo run -p autonomy-cli -- list-latency-runs
-cargo run -p autonomy-cli -- run-latency latency-manual-mining 10 3
+cargo run -q -p autonomy-cli -- list-latency-runs
+cargo run -q -p autonomy-cli -- run-latency latency-manual-mining 10 3
 ```
 
 List and run deterministic telemetry/risk models:
 
 ```bash
-cargo run -p autonomy-cli -- list-risk-runs
-cargo run -p autonomy-cli -- run-risk risk-shift-mining 10
+cargo run -q -p autonomy-cli -- list-risk-runs
+cargo run -q -p autonomy-cli -- run-risk risk-shift-mining 10
 ```
 
 List and run deterministic comparative models:
 
 ```bash
-cargo run -p autonomy-cli -- list-comparative-runs
-cargo run -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
+cargo run -q -p autonomy-cli -- list-comparative-runs
+cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
 ```
 
 List and run deterministic bounded proposal models:
 
 ```bash
-cargo run -p autonomy-cli -- list-proposal-runs
-cargo run -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+cargo run -q -p autonomy-cli -- list-proposal-runs
+cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
 ```
 
 List and generate deterministic demo reports:
 
 ```bash
-cargo run -p autonomy-cli -- list-demo-reports
-cargo run -p autonomy-cli -- demo-report latency-risk-demo markdown
-cargo run -p autonomy-cli -- demo-report latency-risk-demo lines
+cargo run -q -p autonomy-cli -- list-demo-reports
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo lines
 ```
 
 ## Supported Scenarios
@@ -162,15 +162,17 @@ assessment count, risk block count, replay verification, objective satisfaction,
 tick, stop reason, and capsule fingerprint.
 
 Comparative run output is deterministic and reports the paired manual-delayed and local-autonomy
-branch summaries: replay status, objective status, risk blocks, delayed command counts, event
-counts, final ticks, stop reasons, capsule fingerprints, and the comparative outcome.
+branch summaries: control boundary labels, replay status, objective status, risk blocks, delayed
+command counts, event counts, final ticks, stop reasons, capsule fingerprints, the comparative
+outcome, and kernel execution authority.
 
-Proposal run output is deterministic and reports proposal suggestion, acceptance, rejection, risk
-block, replay, objective, event, final tick, stop reason, and capsule fingerprint fields.
+Proposal run output is deterministic and reports the advisory proposal boundary, kernel execution
+authority, proposal suggestion, acceptance, rejection, risk block, replay, objective, event, final
+tick, stop reason, and capsule fingerprint fields.
 
 Demo report output is deterministic and summarizes the manual delayed branch, local autonomy
-branch, bounded proposal run, replay status, stop reasons, and capsule fingerprints without dumping
-full capsules or artifacts.
+branch, bounded proposal run, advisory proposal boundary, kernel execution authority, replay
+status, stop reasons, and capsule fingerprints without dumping full capsules or artifacts.
 
 ## Output Determinism
 

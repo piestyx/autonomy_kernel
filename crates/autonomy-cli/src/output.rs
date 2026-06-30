@@ -1,8 +1,8 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
-    export_verification_report_text, ComparativeRunResult, ContinuousRunResult, LatencyRunResult,
-    ProposalRunResult, RiskRunResult, ScenarioManifest, ScenarioManifestValidation,
-    VerificationReport,
+    export_verification_report_text, ComparativeRunResult, ContinuousRunResult, ControlMode,
+    LatencyRunResult, ProposalRunResult, RiskRunResult, ScenarioManifest,
+    ScenarioManifestValidation, VerificationReport,
 };
 
 use crate::cli::{CliError, CliScenarioSummary};
@@ -172,6 +172,9 @@ pub fn render_comparative_run_result(result: &ComparativeRunResult) -> String {
     output.push('\n');
     output.push_str("outcome: ");
     output.push_str(result.outcome.label());
+    output.push('\n');
+    output.push_str("comparison: delayed_manual_control_vs_local_bounded_autonomy\n");
+    output.push_str("execution_authority: kernel");
     output.push_str("\n\n");
 
     push_branch_result(&mut output, "manual", &result.manual);
@@ -232,6 +235,8 @@ pub fn render_proposal_run_result(result: &ProposalRunResult) -> String {
     output.push_str("max_steps: ");
     output.push_str(&result.max_steps.to_string());
     output.push('\n');
+    output.push_str("proposal_boundary: advisory_only\n");
+    output.push_str("execution_authority: kernel\n");
     output.push_str("proposals_suggested: ");
     output.push_str(&result.proposals_suggested.to_string());
     output.push('\n');
@@ -270,6 +275,14 @@ fn push_branch_result(
     prefix: &str,
     branch: &autonomy_replay::ComparativeBranchResult,
 ) {
+    output.push_str(prefix);
+    output.push_str("_control_mode: ");
+    output.push_str(branch.control_mode.label());
+    output.push('\n');
+    output.push_str(prefix);
+    output.push_str("_control_boundary: ");
+    output.push_str(control_boundary_label(branch.control_mode));
+    output.push('\n');
     output.push_str(prefix);
     output.push_str("_replay_verified: ");
     output.push_str(bool_label(branch.replay_verified));
@@ -356,6 +369,13 @@ fn bool_label(value: bool) -> &'static str {
         "true"
     } else {
         "false"
+    }
+}
+
+fn control_boundary_label(control_mode: ControlMode) -> &'static str {
+    match control_mode {
+        ControlMode::ManualDelayed => "delayed_operator_commands",
+        ControlMode::LocalAutonomy => "local_bounded_autonomy",
     }
 }
 

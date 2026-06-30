@@ -45,19 +45,19 @@ The report shows:
 List supported demo reports:
 
 ```bash
-cargo run -p autonomy-cli -- list-demo-reports
+cargo run -q -p autonomy-cli -- list-demo-reports
 ```
 
 Generate markdown:
 
 ```bash
-cargo run -p autonomy-cli -- demo-report latency-risk-demo markdown
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
 ```
 
 Generate deterministic lines:
 
 ```bash
-cargo run -p autonomy-cli -- demo-report latency-risk-demo lines
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo lines
 ```
 
 ## Output
@@ -77,9 +77,14 @@ Line output is deterministic and easier to test or compare:
 demo|name|latency-risk-demo
 demo|status|passed
 demo|outcome|autonomy_avoided_risk
+demo|execution_authority|kernel
+demo|proposal_boundary|advisory_only
+manual|control_boundary|delayed_operator_commands
 manual|risk_blocks|1
+autonomy|control_boundary|local_bounded_autonomy
 autonomy|risk_blocks|0
 proposal|proposals_suggested|3
+proposal|boundary|advisory_only
 ```
 
 ## Boundaries
@@ -96,3 +101,5 @@ Demo reports are derived evidence only. They do not:
 
 Run capsules, causal artifacts, verification reports, and operator reports remain
 separate evidence surfaces.
+
+Demo QA expectations are recorded in `docs/demo-qa.md`.
