@@ -813,6 +813,42 @@ fn action_label(action: &WorkerAction) -> String {
         WorkerAction::RepairWorker { worker_id } => {
             format!("RepairWorker|worker={}", worker_id.value())
         }
+        WorkerAction::StartTask {
+            task_id,
+            assignment_id,
+            worker_id,
+            required_duration,
+        } => format!(
+            "StartTask|task={}|assignment={}|worker={}|required_duration={}",
+            task_id.value(),
+            assignment_id.value(),
+            worker_id.value(),
+            required_duration.value()
+        ),
+        WorkerAction::ProgressTask {
+            assignment_id,
+            worker_id,
+        } => format!(
+            "ProgressTask|assignment={}|worker={}",
+            assignment_id.value(),
+            worker_id.value()
+        ),
+        WorkerAction::InterruptTask {
+            assignment_id,
+            worker_id,
+        } => format!(
+            "InterruptTask|assignment={}|worker={}",
+            assignment_id.value(),
+            worker_id.value()
+        ),
+        WorkerAction::AbortTask {
+            assignment_id,
+            worker_id,
+        } => format!(
+            "AbortTask|assignment={}|worker={}",
+            assignment_id.value(),
+            worker_id.value()
+        ),
     }
 }
 

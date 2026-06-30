@@ -1,8 +1,9 @@
-use autonomy_core::{Quantity, SimError, WorkerId};
+use autonomy_core::{AssignmentId, Quantity, SimError, TaskId, WorkerId};
 
 use crate::{
     action::WorkerAction,
     entity::{CarriedResource, Worker, WorkerRole, WorkerStatus},
+    task::{TaskDuration, TaskExecution, TaskExecutionStatus},
     world::WorldState,
 };
 
@@ -24,6 +25,30 @@ pub fn apply_action(state: &WorldState, action: &WorkerAction) -> Result<WorldSt
         WorkerAction::Wait { worker_id } => apply_wait(state, *worker_id),
         WorkerAction::DisableWorker { worker_id } => apply_disable_worker(state, *worker_id),
         WorkerAction::RepairWorker { worker_id } => apply_repair_worker(state, *worker_id),
+        WorkerAction::StartTask {
+            task_id,
+            assignment_id,
+            worker_id,
+            required_duration,
+        } => apply_start_task(
+            state,
+            *task_id,
+            *assignment_id,
+            *worker_id,
+            *required_duration,
+        ),
+        WorkerAction::ProgressTask {
+            assignment_id,
+            worker_id,
+        } => apply_progress_task(state, *assignment_id, *worker_id),
+        WorkerAction::InterruptTask {
+            assignment_id,
+            worker_id,
+        } => apply_interrupt_task(state, *assignment_id, *worker_id),
+        WorkerAction::AbortTask {
+            assignment_id,
+            worker_id,
+        } => apply_abort_task(state, *assignment_id, *worker_id),
     }
 }
 
@@ -243,6 +268,128 @@ fn apply_repair_worker(state: &WorldState, worker_id: WorkerId) -> Result<WorldS
     Ok(next)
 }
 
+fn apply_start_task(
+    state: &WorldState,
+    task_id: TaskId,
+    assignment_id: AssignmentId,
+    worker_id: WorkerId,
+    required_duration: TaskDuration,
+) -> Result<WorldState, SimError> {
+    if required_duration.is_zero() {
+        return Err(SimError::InvalidAction(
+            "task duration must be greater than zero",
+        ));
+    }
+
+    let worker = worker(state, worker_id)?;
+    ensure_active(worker)?;
+
+    if state.task_executions.contains_key(&assignment_id) {
+        return Err(SimError::InvalidAction(
+            "task execution already exists for assignment",
+        ));
+    }
+
+    let mut next = state.clone();
+    next.task_executions.insert(
+        assignment_id,
+        TaskExecution {
+            task_id,
+            assignment_id,
+            worker_id,
+            started_tick: state.tick,
+            required_duration,
+            progressed_ticks: TaskDuration::ZERO,
+            status: TaskExecutionStatus::InProgress,
+        },
+    );
+    advance_tick(&mut next)?;
+    Ok(next)
+}
+
+fn apply_progress_task(
+    state: &WorldState,
+    assignment_id: AssignmentId,
+    worker_id: WorkerId,
+) -> Result<WorldState, SimError> {
+    let worker = worker(state, worker_id)?;
+    ensure_active(worker)?;
+    let execution = task_execution(state, assignment_id)?;
+    ensure_matching_worker(execution, worker_id)?;
+
+    if execution.status != TaskExecutionStatus::InProgress {
+        return Err(SimError::InvalidAction("task execution is not in progress"));
+    }
+
+    let progressed_ticks = execution
+        .progressed_ticks
+        .checked_add(TaskDuration::new(1))
+        .ok_or(SimError::InvalidAction("task progress overflow"))?;
+
+    let mut next = state.clone();
+    let execution = next
+        .task_executions
+        .get_mut(&assignment_id)
+        .expect("task execution was validated before state clone");
+    execution.progressed_ticks = progressed_ticks;
+    if execution.progressed_ticks >= execution.required_duration {
+        execution.status = TaskExecutionStatus::Completed;
+    }
+    advance_tick(&mut next)?;
+    Ok(next)
+}
+
+fn apply_interrupt_task(
+    state: &WorldState,
+    assignment_id: AssignmentId,
+    worker_id: WorkerId,
+) -> Result<WorldState, SimError> {
+    let execution = task_execution(state, assignment_id)?;
+    ensure_matching_worker(execution, worker_id)?;
+
+    if execution.status != TaskExecutionStatus::InProgress {
+        return Err(SimError::InvalidAction(
+            "only in-progress task executions can be interrupted",
+        ));
+    }
+
+    let mut next = state.clone();
+    let execution = next
+        .task_executions
+        .get_mut(&assignment_id)
+        .expect("task execution was validated before state clone");
+    execution.status = TaskExecutionStatus::Interrupted;
+    advance_tick(&mut next)?;
+    Ok(next)
+}
+
+fn apply_abort_task(
+    state: &WorldState,
+    assignment_id: AssignmentId,
+    worker_id: WorkerId,
+) -> Result<WorldState, SimError> {
+    let execution = task_execution(state, assignment_id)?;
+    ensure_matching_worker(execution, worker_id)?;
+
+    if !matches!(
+        execution.status,
+        TaskExecutionStatus::InProgress | TaskExecutionStatus::Interrupted
+    ) {
+        return Err(SimError::InvalidAction(
+            "only active task executions can be aborted",
+        ));
+    }
+
+    let mut next = state.clone();
+    let execution = next
+        .task_executions
+        .get_mut(&assignment_id)
+        .expect("task execution was validated before state clone");
+    execution.status = TaskExecutionStatus::Aborted;
+    advance_tick(&mut next)?;
+    Ok(next)
+}
+
 fn worker(state: &WorldState, worker_id: WorkerId) -> Result<&Worker, SimError> {
     state
         .workers
@@ -253,6 +400,26 @@ fn worker(state: &WorldState, worker_id: WorkerId) -> Result<&Worker, SimError> 
 fn ensure_active(worker: &Worker) -> Result<(), SimError> {
     if worker.status == WorkerStatus::Disabled {
         return Err(SimError::WorkerDisabled(worker.id));
+    }
+
+    Ok(())
+}
+
+fn task_execution(
+    state: &WorldState,
+    assignment_id: AssignmentId,
+) -> Result<&TaskExecution, SimError> {
+    state
+        .task_executions
+        .get(&assignment_id)
+        .ok_or(SimError::InvalidAction("task execution has not started"))
+}
+
+fn ensure_matching_worker(execution: &TaskExecution, worker_id: WorkerId) -> Result<(), SimError> {
+    if execution.worker_id != worker_id {
+        return Err(SimError::InvalidAction(
+            "task execution worker does not match action worker",
+        ));
     }
 
     Ok(())
@@ -280,7 +447,10 @@ fn advance_tick(state: &mut WorldState) -> Result<(), SimError> {
 mod tests {
     use std::collections::BTreeMap;
 
-    use autonomy_core::{Position, Quantity, ResourceNodeId, SimError, StorageId, Tick, WorkerId};
+    use autonomy_core::{
+        AssignmentId, Position, Quantity, ResourceNodeId, SimError, StorageId, TaskId, Tick,
+        WorkerId,
+    };
 
     use crate::{
         action::WorkerAction,
@@ -288,6 +458,7 @@ mod tests {
             CarriedResource, ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus,
         },
         reducer::apply_action,
+        task::{TaskDuration, TaskExecutionStatus},
         world::WorldState,
     };
 
@@ -301,6 +472,14 @@ mod tests {
 
     fn storage_id(value: u64) -> StorageId {
         StorageId::new(value)
+    }
+
+    fn task_id(value: u64) -> TaskId {
+        TaskId::new(value)
+    }
+
+    fn assignment_id(value: u64) -> AssignmentId {
+        AssignmentId::new(value)
     }
 
     fn base_world() -> WorldState {
@@ -364,6 +543,7 @@ mod tests {
             state.storage.keys().copied().collect::<Vec<_>>(),
             vec![storage_id(1)]
         );
+        assert!(state.task_executions.is_empty());
     }
 
     #[test]
@@ -888,6 +1068,309 @@ mod tests {
                 kind: ResourceKind::Iron,
                 quantity: Quantity::new(2),
             })
+        );
+    }
+
+    #[test]
+    fn task_start_creates_in_progress_execution() {
+        let state = base_world();
+        let next = apply_action(
+            &state,
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+
+        let execution = next
+            .task_executions
+            .get(&assignment_id(1))
+            .expect("execution should exist");
+        assert_eq!(execution.task_id, task_id(1));
+        assert_eq!(execution.worker_id, worker_id(1));
+        assert_eq!(execution.started_tick, Tick::ZERO);
+        assert_eq!(execution.required_duration, TaskDuration::new(2));
+        assert_eq!(execution.progressed_ticks, TaskDuration::ZERO);
+        assert_eq!(execution.status, TaskExecutionStatus::InProgress);
+        assert_eq!(execution.remaining_ticks(), TaskDuration::new(2));
+        assert_eq!(next.tick, Tick::new(1));
+    }
+
+    #[test]
+    fn task_progress_advances_deterministically_until_completion() {
+        let state = apply_action(
+            &base_world(),
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+
+        let progressed = apply_action(
+            &state,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("first progress should succeed");
+        let execution = progressed
+            .task_executions
+            .get(&assignment_id(1))
+            .expect("execution should exist");
+        assert_eq!(execution.progressed_ticks, TaskDuration::new(1));
+        assert_eq!(execution.remaining_ticks(), TaskDuration::new(1));
+        assert_eq!(execution.status, TaskExecutionStatus::InProgress);
+        assert_eq!(progressed.tick, Tick::new(2));
+
+        let completed = apply_action(
+            &progressed,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("second progress should complete task");
+        let execution = completed
+            .task_executions
+            .get(&assignment_id(1))
+            .expect("execution should exist");
+        assert_eq!(execution.progressed_ticks, TaskDuration::new(2));
+        assert_eq!(execution.remaining_ticks(), TaskDuration::ZERO);
+        assert_eq!(execution.status, TaskExecutionStatus::Completed);
+        assert_eq!(completed.tick, Tick::new(3));
+    }
+
+    #[test]
+    fn task_progress_before_required_duration_does_not_complete() {
+        let state = apply_action(
+            &base_world(),
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(3),
+            },
+        )
+        .expect("task start should succeed");
+
+        let after_first = apply_action(
+            &state,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("progress should succeed");
+        let execution = after_first
+            .task_executions
+            .get(&assignment_id(1))
+            .expect("execution should exist");
+        assert_eq!(execution.status, TaskExecutionStatus::InProgress);
+        assert_eq!(execution.progressed_ticks, TaskDuration::new(1));
+    }
+
+    #[test]
+    fn task_interruption_preserves_progress_state() {
+        let state = apply_action(
+            &base_world(),
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(3),
+            },
+        )
+        .expect("task start should succeed");
+        let state = apply_action(
+            &state,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("progress should succeed");
+
+        let interrupted = apply_action(
+            &state,
+            &WorkerAction::InterruptTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("interrupt should succeed");
+
+        let execution = interrupted
+            .task_executions
+            .get(&assignment_id(1))
+            .expect("execution should exist");
+        assert_eq!(execution.status, TaskExecutionStatus::Interrupted);
+        assert_eq!(execution.progressed_ticks, TaskDuration::new(1));
+        assert_eq!(execution.remaining_ticks(), TaskDuration::new(2));
+    }
+
+    #[test]
+    fn task_abort_marks_interrupted_execution_without_completion() {
+        let state = apply_action(
+            &base_world(),
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(3),
+            },
+        )
+        .expect("task start should succeed");
+        let state = apply_action(
+            &state,
+            &WorkerAction::InterruptTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("interrupt should succeed");
+
+        let aborted = apply_action(
+            &state,
+            &WorkerAction::AbortTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("abort should succeed");
+
+        let execution = aborted
+            .task_executions
+            .get(&assignment_id(1))
+            .expect("execution should exist");
+        assert_eq!(execution.status, TaskExecutionStatus::Aborted);
+        assert_eq!(execution.progressed_ticks, TaskDuration::ZERO);
+    }
+
+    #[test]
+    fn task_progress_rejects_invalid_transitions_mechanically() {
+        let state = base_world();
+        let result = apply_action(
+            &state,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        );
+        assert_eq!(
+            result,
+            Err(SimError::InvalidAction("task execution has not started"))
+        );
+
+        let state = apply_action(
+            &state,
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(1),
+            },
+        )
+        .expect("task start should succeed");
+        let completed = apply_action(
+            &state,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("progress should complete");
+
+        let result = apply_action(
+            &completed,
+            &WorkerAction::ProgressTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        );
+        assert_eq!(
+            result,
+            Err(SimError::InvalidAction("task execution is not in progress"))
+        );
+    }
+
+    #[test]
+    fn task_interruption_differs_from_reducer_invalidity() {
+        let state = apply_action(
+            &base_world(),
+            &WorkerAction::StartTask {
+                task_id: task_id(1),
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+
+        let interrupted = apply_action(
+            &state,
+            &WorkerAction::InterruptTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(1),
+            },
+        )
+        .expect("interrupt should succeed");
+        assert_eq!(
+            interrupted
+                .task_executions
+                .get(&assignment_id(1))
+                .expect("execution should exist")
+                .status,
+            TaskExecutionStatus::Interrupted
+        );
+
+        let invalid = apply_action(
+            &state,
+            &WorkerAction::InterruptTask {
+                assignment_id: assignment_id(1),
+                worker_id: worker_id(2),
+            },
+        );
+        assert_eq!(
+            invalid,
+            Err(SimError::InvalidAction(
+                "task execution worker does not match action worker"
+            ))
+        );
+    }
+
+    #[test]
+    fn active_task_execution_order_is_deterministic() {
+        let state = apply_action(
+            &base_world(),
+            &WorkerAction::StartTask {
+                task_id: task_id(5),
+                assignment_id: assignment_id(5),
+                worker_id: worker_id(1),
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+        let state = apply_action(
+            &state,
+            &WorkerAction::StartTask {
+                task_id: task_id(2),
+                assignment_id: assignment_id(2),
+                worker_id: worker_id(2),
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+
+        assert_eq!(
+            state.task_executions.keys().copied().collect::<Vec<_>>(),
+            vec![assignment_id(2), assignment_id(5)]
         );
     }
 }

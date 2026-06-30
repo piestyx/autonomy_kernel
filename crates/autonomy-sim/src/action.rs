@@ -1,4 +1,8 @@
-use autonomy_core::{Position, Quantity, ResourceNodeId, StorageId, WorkerId};
+use autonomy_core::{
+    AssignmentId, Position, Quantity, ResourceNodeId, StorageId, TaskId, WorkerId,
+};
+
+use crate::TaskDuration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WorkerAction {
@@ -26,6 +30,24 @@ pub enum WorkerAction {
         worker_id: WorkerId,
     },
     RepairWorker {
+        worker_id: WorkerId,
+    },
+    StartTask {
+        task_id: TaskId,
+        assignment_id: AssignmentId,
+        worker_id: WorkerId,
+        required_duration: TaskDuration,
+    },
+    ProgressTask {
+        assignment_id: AssignmentId,
+        worker_id: WorkerId,
+    },
+    InterruptTask {
+        assignment_id: AssignmentId,
+        worker_id: WorkerId,
+    },
+    AbortTask {
+        assignment_id: AssignmentId,
         worker_id: WorkerId,
     },
 }

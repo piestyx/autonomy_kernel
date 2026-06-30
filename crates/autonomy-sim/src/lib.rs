@@ -42,5 +42,7 @@ pub use scenario::{
     MINING_BOOTSTRAP_WORKER_BATTERY, MINING_BOOTSTRAP_WORKER_ID,
 };
 pub use scheduler::{schedule_next_action, ScheduleBlockReason, ScheduleOutcome};
-pub use task::{Decision, DecisionKind, Task, TaskKind};
+pub use task::{
+    Decision, DecisionKind, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
+};
 pub use world::WorldState;

@@ -460,6 +460,10 @@ fn action_label(action: &WorkerAction) -> &'static str {
         WorkerAction::Wait { .. } => "Wait",
         WorkerAction::DisableWorker { .. } => "DisableWorker",
         WorkerAction::RepairWorker { .. } => "RepairWorker",
+        WorkerAction::StartTask { .. } => "StartTask",
+        WorkerAction::ProgressTask { .. } => "ProgressTask",
+        WorkerAction::InterruptTask { .. } => "InterruptTask",
+        WorkerAction::AbortTask { .. } => "AbortTask",
     }
 }
 

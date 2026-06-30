@@ -161,18 +161,22 @@ fn battery_cost(action: &WorkerAction) -> Option<(WorkerId, Quantity)> {
         WorkerAction::Recharge { .. }
         | WorkerAction::Wait { .. }
         | WorkerAction::DisableWorker { .. }
-        | WorkerAction::RepairWorker { .. } => None,
+        | WorkerAction::RepairWorker { .. }
+        | WorkerAction::StartTask { .. }
+        | WorkerAction::ProgressTask { .. }
+        | WorkerAction::InterruptTask { .. }
+        | WorkerAction::AbortTask { .. } => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use autonomy_core::{Position, Quantity, WorkerId};
+    use autonomy_core::{AssignmentId, Position, Quantity, TaskId, WorkerId};
 
     use super::validate_action_policy;
     use crate::{
         apply_action, build_mining_bootstrap_world, mining_bootstrap_actions, ActionPolicy,
-        PolicyError, WorkerAction, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        PolicyError, TaskDuration, WorkerAction, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
         MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
     };
 
@@ -403,6 +407,50 @@ mod tests {
             result,
             Err(PolicyError::UnknownWorker {
                 worker_id: missing_worker,
+            })
+        );
+    }
+
+    #[test]
+    fn interrupt_task_policy_boundary_remains_distinct_from_reducer_invalidity() {
+        let state = apply_action(
+            &build_mining_bootstrap_world(),
+            &WorkerAction::StartTask {
+                task_id: TaskId::new(40),
+                assignment_id: AssignmentId::new(50),
+                worker_id: MINING_BOOTSTRAP_WORKER_ID,
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+
+        let interrupt = WorkerAction::InterruptTask {
+            assignment_id: AssignmentId::new(50),
+            worker_id: WorkerId::new(99),
+        };
+
+        validate_action_policy(&state, &interrupt, &ActionPolicy::default())
+            .expect("policy should not reject interrupt action");
+        assert_eq!(
+            apply_action(&state, &interrupt),
+            Err(autonomy_core::SimError::InvalidAction(
+                "task execution worker does not match action worker"
+            ))
+        );
+
+        assert_eq!(
+            validate_action_policy(
+                &state,
+                &WorkerAction::DisableWorker {
+                    worker_id: MINING_BOOTSTRAP_WORKER_ID,
+                },
+                &ActionPolicy {
+                    allow_disable_worker: false,
+                    ..ActionPolicy::default()
+                },
+            ),
+            Err(PolicyError::DisableWorkerNotAllowed {
+                worker_id: MINING_BOOTSTRAP_WORKER_ID,
             })
         );
     }

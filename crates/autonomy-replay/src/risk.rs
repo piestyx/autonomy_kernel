@@ -354,15 +354,16 @@ mod tests {
         RiskRunStopReason,
     };
     use crate::{
-        event_log::EventKind,
+        event_log::{record_risk_blocked_action, EventKind, EventLog},
         replay::replay_events,
         run_capsule::export_run_capsule_lines,
         telemetry::{PowerMargin, TelemetryState, TerrainStability},
         validate_scenario_against_manifest,
     };
-    use autonomy_core::Position;
+    use autonomy_core::{AssignmentId, Position, TaskId};
     use autonomy_sim::{
-        WorkerAction, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
+        apply_action, build_mining_bootstrap_world, TaskDuration, WorkerAction,
+        MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
         MINING_BOOTSTRAP_WORKER_ID,
     };
 
@@ -430,6 +431,38 @@ mod tests {
             .level,
             RiskLevel::Blocked
         );
+    }
+
+    #[test]
+    fn risk_blocked_interrupt_action_does_not_mutate_task_execution_state() {
+        let state = apply_action(
+            &build_mining_bootstrap_world(),
+            &WorkerAction::StartTask {
+                task_id: TaskId::new(40),
+                assignment_id: AssignmentId::new(50),
+                worker_id: MINING_BOOTSTRAP_WORKER_ID,
+                required_duration: TaskDuration::new(2),
+            },
+        )
+        .expect("task start should succeed");
+        let mut log = EventLog::new();
+        let action = WorkerAction::InterruptTask {
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+        };
+        let assessment = super::RiskAssessment {
+            level: RiskLevel::Blocked,
+            reasons: vec![RiskReason::PowerCritical],
+        };
+
+        record_risk_blocked_action(&mut log, state.tick, action, assessment);
+
+        let replayed = replay_events(&state, log.events()).expect("risk block should replay");
+        assert_eq!(replayed, state);
+        assert!(matches!(
+            log.events().last().expect("risk block event").kind,
+            EventKind::RiskBlockedAction { .. }
+        ));
     }
 
     #[test]
