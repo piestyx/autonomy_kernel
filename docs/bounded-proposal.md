@@ -126,3 +126,6 @@ WP24 does not add:
 
 The proposal source is scripted and deterministic. Kernel gates remain the
 execution authority.
+
+The latency/risk demo presentation path is documented in `docs/demo-script.md`,
+`docs/demo-walkthrough.md`, and `docs/demo-commands.md`.

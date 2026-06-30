@@ -139,6 +139,9 @@ cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
 ```
 
 The examples use `cargo run -q` so captured stdout contains only CLI output.
+The demo narrative pack in `docs/demo-script.md`, `docs/demo-walkthrough.md`,
+and `docs/demo-commands.md` gives a conservative presentation path for the
+latency/risk demo.
 
 ## Evidence Artifacts
 

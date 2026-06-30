@@ -139,3 +139,5 @@ intelligence layer.
 
 Bounded proposal runs are documented separately in `docs/bounded-proposal.md`.
 Demo report bundles are documented separately in `docs/demo-report.md`.
+The demo presentation narrative is documented in `docs/demo-script.md` and
+`docs/demo-walkthrough.md`.

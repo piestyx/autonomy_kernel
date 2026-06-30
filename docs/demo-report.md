@@ -103,3 +103,5 @@ Run capsules, causal artifacts, verification reports, and operator reports remai
 separate evidence surfaces.
 
 Demo QA expectations are recorded in `docs/demo-qa.md`.
+The demo narrative pack is split across `docs/demo-script.md`,
+`docs/demo-walkthrough.md`, and `docs/demo-commands.md`.

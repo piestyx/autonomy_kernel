@@ -4,6 +4,9 @@ This note records the QA contract for the `latency-risk-demo` output surface.
 The report is for screenshots, README snippets, blog examples, and demos. It is
 derived from existing comparative and bounded proposal evidence.
 
+The human-facing script, walkthrough, and command reference are documented in
+`docs/demo-script.md`, `docs/demo-walkthrough.md`, and `docs/demo-commands.md`.
+
 ## Output contract
 
 The demo-facing outputs must stay:
