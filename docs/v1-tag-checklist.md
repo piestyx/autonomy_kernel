@@ -3,6 +3,9 @@
 Complete this checklist before creating a V1 tag. The tag should be created by
 the human operator, not by repository automation.
 
+This checklist is for the deterministic kernel/evidence spine baseline. The
+latency/risk demo milestone is tracked separately in `docs/v0.2-tag-checklist.md`.
+
 ## Local Validation
 
 - [ ] `cargo fmt --check`

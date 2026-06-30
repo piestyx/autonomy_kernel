@@ -25,11 +25,24 @@
 - Evidence verification reports.
 - Scenario registry manifests and manifest validation.
 - Operator reports in markdown and line-based formats.
-- Continuous deterministic run loop with `continuous-mining`.
+- Bounded continuous deterministic run loop with `continuous-mining`.
+- Deterministic delayed-command latency queue with `latency-manual-mining`.
+- Deterministic telemetry/risk model with `risk-shift-mining`.
+- Deterministic manual-vs-autonomy comparative run with
+  `manual-vs-autonomy-risk`.
+- Deterministic bounded proposal layer with `bounded-proposal-risk`.
+- Deterministic demo report bundle with `latency-risk-demo`.
+- Demo QA and narrative pack for screenshots, walkthroughs, and README/blog use.
 - Deterministic Rust CLI commands for scenario execution and evidence export.
 - Optional BEAM adapter with allowlisted Rust CLI process invocation.
 - GitHub Actions CI quality gate for Rust, CLI, BEAM, and repository hygiene.
-- V1 candidate release notes and tag checklist.
+- V1 candidate and `v0.2.0` candidate release-prep materials.
+
+### Release Candidates
+
+- V1 candidate: deterministic kernel/evidence spine.
+- `v0.2.0` candidate: deterministic latency/risk demo layer built on top of the
+  kernel/evidence spine.
 
 ### Boundaries
 
@@ -38,4 +51,5 @@
   deployment.
 - No NIFs, Rustler, FFI, distributed BEAM clustering, or production supervision.
 - No cryptographic signing or tamper-resistance guarantee.
-- No V1 tag has been created by this changelog.
+- No production-readiness claim for robotics or autonomy control.
+- No tag has been created by this changelog.

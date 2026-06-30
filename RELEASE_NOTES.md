@@ -1,12 +1,83 @@
 # Release Notes
 
-## V1 Candidate
+## v0.2.0 Candidate
 
-This repository is prepared for a V1 tag once the checklist in
-`docs/v1-tag-checklist.md` is completed by the human operator. No V1 tag is
-created by these notes.
+This repository is prepared for a `v0.2.0` tag candidate once the checklist in
+`docs/v0.2-tag-checklist.md` is completed by the human operator. No `v0.2.0`
+tag is created by these notes.
 
 ### Summary
+
+`v0.2.0` is the deterministic latency/risk demo milestone built on top of the
+existing kernel and evidence spine. It keeps the same deterministic
+grid-world-based substrate, replay model, evidence artifacts, CLI boundary, and
+optional BEAM adapter, and adds a cleaner demonstration layer for explaining why
+latency and changing conditions matter.
+
+### Added Since The V1 Candidate
+
+- bounded continuous deterministic run loop with `continuous-mining`;
+- deterministic command latency model with `latency-manual-mining`;
+- deterministic telemetry/risk model with `risk-shift-mining`;
+- deterministic manual-vs-autonomy comparative run with
+  `manual-vs-autonomy-risk`;
+- deterministic bounded proposal layer with `bounded-proposal-risk`;
+- deterministic demo report bundle with `latency-risk-demo`;
+- demo QA and narrative pack for blog, README, and walkthrough use.
+
+### Key Demo Command
+
+```bash
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
+```
+
+This command produces the concise side-by-side markdown report for the current
+latency/risk demonstration.
+
+### Validation Before Tag
+
+```bash
+cargo fmt --check
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+git diff --check
+cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
+cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
+cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+cargo run -q -p autonomy-cli -- run-risk risk-shift-mining 10
+cargo run -q -p autonomy-cli -- run-latency latency-manual-mining 10 3
+cargo run -q -p autonomy-cli -- run-continuous continuous-mining 10
+cargo run -q -p autonomy-cli -- verify-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- validate-scenario-manifest scheduled-mining
+cd adapters/beam
+mix format --check-formatted
+mix test
+```
+
+Remote CI must still be observed on GitHub after pushing. These notes do not
+claim a remote CI pass.
+
+### Limitations
+
+- toy deterministic grid-world only;
+- no real robot operation;
+- no real sensors or real network transport;
+- no live LLM/provider calls or live AI planning;
+- no persistence system;
+- no dashboard or interactive UI;
+- no cryptographic signing or tamper-proof audit;
+- fingerprints remain deterministic equivalence aids only;
+- latency is simulated as ticks, not wall-clock delay;
+- local autonomy and bounded proposals are scripted deterministic control, not a
+  general planner.
+
+## V1 Candidate Baseline
+
+The V1 candidate remains the deterministic kernel/evidence spine. It is tracked
+through `docs/v1-tag-checklist.md` and represents the lower-level substrate on
+which the `v0.2.0` demo layer is built.
+
+### V1 Candidate Summary
 
 Autonomy Kernel V1 demonstrates a deterministic evidence spine for bounded
 semi-autonomous execution. The implementation uses a toy deterministic
@@ -14,105 +85,31 @@ grid-world to prove event-sourced execution traces, replay verification, causal
 lineage, policy gates, scheduler boundaries, proposal handling, and derived
 evidence artifacts.
 
-### Implemented Capabilities
+### V1 Candidate Capabilities
 
-- Deterministic Rust core primitives.
-- Deterministic grid-world state and reducer semantics.
-- Append-only in-memory event logs.
-- Replay and replay verification.
-- Objective, decision, task, assignment, and action causal lineage.
-- Worker failure and local recovery events.
-- Policy-gated worker action execution.
-- Strict local proposal adapter boundary with no provider calls.
-- Minimal scheduler for existing mining/deposit assignments.
-- Causal graph artifacts.
-- Run capsules with deterministic fingerprints.
-- Evidence verification reports.
-- Scenario registry manifests.
-- Operator reports.
-- Continuous deterministic run loop with `continuous-mining`.
-- Deterministic Rust CLI boundary.
-- Optional BEAM adapter invoking the Rust CLI through an allowlisted process
-  boundary.
+- deterministic Rust core primitives;
+- deterministic grid-world state and reducer semantics;
+- append-only in-memory event logs;
+- replay and replay verification;
+- objective, decision, task, assignment, and action causal lineage;
+- worker failure and local recovery events;
+- policy-gated worker action execution;
+- strict local proposal adapter boundary with no provider calls;
+- minimal scheduler for existing mining/deposit assignments;
+- causal graph artifacts;
+- run capsules with deterministic fingerprints;
+- evidence verification reports;
+- scenario registry manifests;
+- operator reports;
+- deterministic Rust CLI boundary;
+- optional BEAM adapter invoking the Rust CLI through an allowlisted process
+  boundary;
 - GitHub Actions CI quality gate.
 
-### Supported Scenarios
+### V1 Candidate Supported Fixed Scenarios
 
 - `mining-bootstrap`
 - `worker-failure`
 - `policy-gate`
 - `scheduled-mining`
 - `proposal-adapter`
-
-### CLI Commands
-
-```bash
-cargo run -p autonomy-cli -- list-scenarios
-cargo run -p autonomy-cli -- run-scenario scheduled-mining
-cargo run -p autonomy-cli -- export-artifact scheduled-mining text
-cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
-cargo run -p autonomy-cli -- verify-scenario scheduled-mining
-cargo run -p autonomy-cli -- show-scenario scheduled-mining
-cargo run -p autonomy-cli -- validate-scenario-manifest scheduled-mining
-cargo run -p autonomy-cli -- operator-report scheduled-mining markdown
-cargo run -p autonomy-cli -- list-continuous-runs
-cargo run -p autonomy-cli -- run-continuous continuous-mining 10
-```
-
-Use `cargo run -q` to suppress Cargo wrapper output when capturing CLI stdout for
-demos.
-
-### Evidence Artifacts
-
-V1 exports deterministic evidence to stdout:
-
-- causal artifacts;
-- run capsules;
-- fingerprints over canonical line exports;
-- verification reports;
-- scenario manifest validation reports;
-- operator reports.
-
-These are derived artifacts. Replay remains the state reconstruction mechanism.
-
-### Optional BEAM Adapter
-
-The BEAM adapter is optional and adapter-level. It can supervise a scenario worker
-and invoke the Rust CLI for allowlisted requests. Rust remains authoritative for
-kernel state, event, replay, scheduler, policy, proposal, artifact, capsule,
-verification, and report semantics.
-
-The adapter does not use networking, shell strings, NIFs, Rustler, FFI, HTTP, or
-distributed BEAM clustering.
-
-### CI
-
-The GitHub Actions workflow is intended to run on push and pull request. It
-checks Rust formatting, tests, clippy with warnings denied, CLI smoke commands,
-BEAM formatting, BEAM tests, diff whitespace, and banned private project-name
-references.
-
-Remote CI status must be observed on GitHub after pushing. These notes do not
-claim a remote CI pass.
-
-### Known Limitations
-
-- Toy deterministic grid-world only.
-- No real robot operation.
-- No networking or HTTP.
-- No persistence system.
-- No live LLM or provider calls.
-- No production distributed runtime.
-- No graph viewer, dashboard, or interactive UI.
-- No cryptographic signing or tamper-proof audit.
-- Fingerprints are deterministic equivalence aids only.
-- Scheduler is minimal and domain-specific.
-- Continuous run driver is deterministic and scripted.
-- No latency model or competing-world comparison is implemented yet.
-- Proposal parsing is strict structured text, not natural-language
-  understanding.
-- Policy validation is limited to current direct worker actions.
-
-### Validation Checklist
-
-Before tagging V1, complete `docs/v1-tag-checklist.md`.

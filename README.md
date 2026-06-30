@@ -247,8 +247,15 @@ scenarios/            scenario documentation
 
 ## Status
 
-This repository is prepared as a V1 candidate once the tag checklist is completed
-by the human operator. No V1 tag is created by the repository contents alone.
+This repository currently has two release-prep tracks:
+
+- V1 candidate: the deterministic kernel/evidence spine, tracked in
+  `docs/v1-tag-checklist.md`;
+- `v0.2.0` candidate: the deterministic latency/risk demo layer, tracked in
+  `docs/v0.2-tag-checklist.md`.
+
+No tag is created by the repository contents alone. Tag creation remains a human
+operator step.
 
 General planners, live LLM calls, persistence, UI, distributed runtimes,
 production integrations, and release automation have not started.
