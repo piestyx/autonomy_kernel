@@ -1,4 +1,5 @@
 pub mod action;
+pub mod allocation;
 pub mod assignment;
 pub mod entity;
 pub mod failure;
@@ -13,6 +14,11 @@ pub mod task;
 pub mod world;
 
 pub use action::WorkerAction;
+pub use allocation::{
+    allocate_resources, AllocationAsset, AllocationCandidateTask, AllocationResult, AllocationSkip,
+    AllocationSkipReason, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus,
+    ResourceAllocation,
+};
 pub use assignment::{ActionContext, Assignment, CausalParent};
 pub use entity::{
     CarriedResource, ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus,
