@@ -2,6 +2,7 @@ pub mod action;
 pub mod assignment;
 pub mod entity;
 pub mod failure;
+pub mod mission;
 pub mod objective;
 pub mod policy;
 pub mod proposal;
@@ -17,6 +18,11 @@ pub use entity::{
     CarriedResource, ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus,
 };
 pub use failure::{FailureReason, RecoveryKind};
+pub use mission::{
+    evaluate_mission_goal, MissionContinuationCondition, MissionEvaluation,
+    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus, MissionProgress,
+    MissionResourceSummary, MissionRiskLevel, MissionSafetyPriority, MissionWorkerSummary,
+};
 pub use objective::{Objective, ObjectiveKind};
 pub use policy::{validate_action_policy, ActionPolicy, PolicyError};
 pub use proposal::{
