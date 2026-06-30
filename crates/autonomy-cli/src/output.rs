@@ -1,8 +1,8 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
     export_verification_report_text, ComparativeRunResult, ContinuousRunResult, ControlMode,
-    LatencyRunResult, ProposalRunResult, RiskRunResult, RunCatalogEntry, ScenarioManifest,
-    ScenarioManifestValidation, VerificationReport,
+    LatencyRunResult, MultiAssetRunResult, ProposalRunResult, RiskRunResult, RunCatalogEntry,
+    ScenarioManifest, ScenarioManifestValidation, VerificationReport,
 };
 
 use crate::cli::{CliError, CliScenarioSummary};
@@ -72,6 +72,16 @@ pub fn render_demo_report_list(reports: &[&str]) -> String {
     for report in reports {
         output.push_str("- ");
         output.push_str(report);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn render_multi_asset_run_list(runs: &[&str]) -> String {
+    let mut output = String::from("supported_multi_asset_runs:\n");
+    for run in runs {
+        output.push_str("- ");
+        output.push_str(run);
         output.push('\n');
     }
     output
@@ -299,6 +309,44 @@ pub fn render_proposal_run_result(result: &ProposalRunResult) -> String {
     output
 }
 
+pub fn render_multi_asset_run_result(result: &MultiAssetRunResult) -> String {
+    let mut output = String::new();
+    output.push_str("multi_asset_run: ");
+    output.push_str(&result.scenario_name);
+    output.push('\n');
+    output.push_str("status: ");
+    output.push_str(result.status.label());
+    output.push('\n');
+    output.push_str("max_steps: ");
+    output.push_str(&result.max_steps.to_string());
+    output.push('\n');
+    output.push_str("workers: ");
+    output.push_str(&result.worker_count.to_string());
+    output.push('\n');
+    output.push_str("resource_nodes: ");
+    output.push_str(&result.resource_node_count.to_string());
+    output.push('\n');
+    output.push_str("storages: ");
+    output.push_str(&result.storage_count.to_string());
+    output.push('\n');
+    output.push_str("events: ");
+    output.push_str(&result.event_count.to_string());
+    output.push('\n');
+    output.push_str("final_tick: ");
+    output.push_str(&result.final_tick.to_string());
+    output.push('\n');
+    output.push_str("replay_verified: ");
+    output.push_str(bool_label(result.replay_verified));
+    output.push('\n');
+    output.push_str("objective_satisfied: ");
+    output.push_str(bool_label(result.objective_satisfied));
+    output.push('\n');
+    output.push_str("capsule_fingerprint: ");
+    output.push_str(&result.capsule_fingerprint);
+    output.push('\n');
+    output
+}
+
 fn push_branch_result(
     output: &mut String,
     prefix: &str,
@@ -416,7 +464,8 @@ mod tests {
         cli::{CliError, CliScenarioSummary},
         output::{
             render_comparative_run_list, render_continuous_run_list, render_demo_report_list,
-            render_error, render_latency_run_list, render_proposal_run_list, render_risk_run_list,
+            render_error, render_latency_run_list, render_multi_asset_run_list,
+            render_multi_asset_run_result, render_proposal_run_list, render_risk_run_list,
             render_run_catalog, render_run_catalog_entry, render_scenario_summary,
         },
     };
@@ -494,6 +543,26 @@ mod tests {
     }
 
     #[test]
+    fn multi_asset_run_list_output_is_stable() {
+        assert_eq!(
+            render_multi_asset_run_list(&["multi-worker-mining"]),
+            "supported_multi_asset_runs:\n- multi-worker-mining\n"
+        );
+    }
+
+    #[test]
+    fn multi_asset_run_result_output_is_stable() {
+        let result = autonomy_replay::run_multi_worker_mining(10);
+        let output = render_multi_asset_run_result(&result);
+
+        assert!(output.contains("multi_asset_run: multi-worker-mining\n"));
+        assert!(output.contains("workers: 2\n"));
+        assert!(output.contains("resource_nodes: 2\n"));
+        assert!(output.contains("storages: 1\n"));
+        assert!(output.contains("replay_verified: true\n"));
+    }
+
+    #[test]
     fn run_catalog_output_is_stable() {
         assert_eq!(
             render_run_catalog(&[
@@ -504,13 +573,19 @@ mod tests {
                     primary_command: "ignored",
                 },
                 autonomy_replay::RunCatalogEntry {
+                    name: "multi-worker-mining",
+                    kind: autonomy_replay::RunKind::MultiAsset,
+                    purpose: "ignored",
+                    primary_command: "ignored",
+                },
+                autonomy_replay::RunCatalogEntry {
                     name: "latency-risk-demo",
                     kind: autonomy_replay::RunKind::DemoReport,
                     purpose: "ignored",
                     primary_command: "ignored",
                 },
             ]),
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- demo-report latency-risk-demo\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n"
         );
     }
 

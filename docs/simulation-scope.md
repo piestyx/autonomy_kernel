@@ -63,6 +63,10 @@ new execution path.
 WP27 adds a demo script, walkthrough, and command reference for presenting the latency/risk demo
 without changing simulation semantics.
 
+WP30 adds `multi-worker-mining`, a scripted deterministic multi-worker/multi-asset run. It uses
+two workers, two resource nodes, a shared storage target, fixed assignments, and replay-verified
+event evidence without adding dynamic planning or swarm behavior.
+
 ## Included in V1
 
 V1 includes:
@@ -96,6 +100,7 @@ V1 includes:
 - Deterministic bounded proposal run using scripted local suggestions under kernel gates.
 - Deterministic demo report bundle for latency/risk evidence summaries.
 - Demo narrative documentation for presenting the latency/risk report and related commands.
+- Deterministic multi-worker/multi-asset run using scripted assignments and shared storage.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -130,6 +135,8 @@ V1 excludes:
 - Dashboard-style demo reporting or file persistence by default.
 - Demo narrative material that claims production readiness, real robotics, live intelligence,
   networking, persistence, or cryptographic security.
+- Dynamic multi-worker planning, swarm intelligence, networking-backed asset coordination, or
+  real robotics integration.
 
 ## Initial Scenario Shape
 
@@ -162,6 +169,7 @@ The grid world should provide enough complexity to expose coordination problems 
 - Scripted advisory proposal generation under deterministic risk context.
 - Concise demo reporting derived from existing evidence.
 - Human-facing demo script, walkthrough, and command reference for the latency/risk evidence.
+- Deterministic multi-worker assignment context and shared-storage evidence.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

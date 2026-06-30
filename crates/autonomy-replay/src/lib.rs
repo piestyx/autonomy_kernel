@@ -6,6 +6,7 @@ pub mod comparative_run;
 pub mod continuous_run;
 pub mod demo_report;
 pub mod event_log;
+pub mod multi_asset_run;
 pub mod operator_report;
 pub mod replay;
 pub mod risk;
@@ -62,6 +63,11 @@ pub use event_log::{
     record_task_assigned, record_task_created, record_telemetry_updated, record_worker_failure,
     record_worker_recovery, EventEnvelope, EventKind, EventLog, ExecutionError,
     ScheduledExecutionError,
+};
+pub use multi_asset_run::{
+    build_multi_worker_mining_world, multi_asset_run_capsule, multi_worker_mining_assignments,
+    run_multi_asset, run_multi_worker_mining, supported_multi_asset_run_names, MultiAssetRunConfig,
+    MultiAssetRunError, MultiAssetRunResult, MultiAssetRunStatus,
 };
 pub use operator_report::{
     build_operator_report, export_operator_report_lines, export_operator_report_markdown,

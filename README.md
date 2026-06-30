@@ -61,6 +61,7 @@ The repository currently includes:
 - a deterministic telemetry/risk run with `risk-shift-mining`;
 - a deterministic comparative run with `manual-vs-autonomy-risk`;
 - a deterministic bounded proposal run with `bounded-proposal-risk`;
+- a deterministic multi-worker/multi-asset run with `multi-worker-mining`;
 - a Rust CLI boundary for scenario execution and evidence export;
 - an optional BEAM adapter that supervises and invokes the Rust CLI through an
   allowlisted process boundary;
@@ -141,6 +142,8 @@ cargo run -q -p autonomy-cli -- list-comparative-runs
 cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
 cargo run -q -p autonomy-cli -- list-proposal-runs
 cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
+cargo run -q -p autonomy-cli -- list-multi-asset-runs
+cargo run -q -p autonomy-cli -- run-multi-asset multi-worker-mining 10
 cargo run -q -p autonomy-cli -- list-demo-reports
 cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
 ```
@@ -176,6 +179,8 @@ Autonomy Kernel V1 provides several derived evidence formats:
   delayed manual control with bounded local autonomy under the same risk shift.
 - **Proposal run results**: deterministic scripted suggestion summaries showing
   advisory stop/wait/action proposals under kernel authority.
+- **Multi-asset run results**: deterministic scripted summaries for two-worker,
+  multi-resource execution with replay verification and capsule fingerprints.
 - **Demo reports**: concise side-by-side summaries for demos and README snippets,
   derived from existing comparative and proposal evidence.
 
@@ -229,6 +234,8 @@ Current limitations:
 - the world model is a toy deterministic grid-world;
 - the scheduler is minimal and domain-specific;
 - the continuous run driver is deterministic and scripted;
+- the multi-worker run is scripted and does not implement dynamic allocation,
+  planner behavior, or swarm intelligence;
 - the latency model is deterministic ticks only, with no real-time delay,
   networking, or operator transport;
 - bounded proposal sources are deterministic and scripted, not live intelligence;

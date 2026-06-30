@@ -7,9 +7,9 @@ Autonomy Kernel run families.
 
 The project now exposes more than fixed scenarios. Operators can also run
 continuous loops, latency models, telemetry/risk runs, comparative runs,
-bounded proposal runs, and demo reports. The unified run catalog provides one
-deterministic metadata surface for discovering those names without changing how
-any run executes.
+bounded proposal runs, multi-asset runs, and demo reports. The unified run
+catalog provides one deterministic metadata surface for discovering those names
+without changing how any run executes.
 
 The catalog records:
 
@@ -31,6 +31,7 @@ The catalog currently distinguishes:
 - `risk`
 - `comparative`
 - `proposal`
+- `multi-asset`
 - `demo-report`
 
 ## Catalog Contents
@@ -47,6 +48,7 @@ The current deterministic catalog covers:
 - `risk-shift-mining`
 - `manual-vs-autonomy-risk`
 - `bounded-proposal-risk`
+- `multi-worker-mining`
 - `latency-risk-demo`
 
 The order is deterministic and is used by the unified list output.
@@ -72,6 +74,14 @@ run: latency-risk-demo
 kind: demo-report
 purpose: Side-by-side latency/risk demonstration report.
 primary_command: cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
+```
+
+Multi-asset runs remain available through their family-specific list and run
+commands:
+
+```bash
+cargo run -q -p autonomy-cli -- list-multi-asset-runs
+cargo run -q -p autonomy-cli -- run-multi-asset multi-worker-mining 10
 ```
 
 ## Relationship To Scenario Manifests

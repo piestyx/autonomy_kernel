@@ -20,6 +20,8 @@ WP25 adds deterministic demo-report bundle commands.
 WP29 adds a unified run catalog for deterministic discovery across scenarios,
 continuous runs, latency runs, risk runs, comparative runs, proposal runs, and
 demo reports.
+WP30 adds deterministic multi-asset-run commands for scripted two-worker,
+multi-resource execution.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -124,6 +126,13 @@ cargo run -q -p autonomy-cli -- list-proposal-runs
 cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
 ```
 
+List and run deterministic multi-asset models:
+
+```bash
+cargo run -q -p autonomy-cli -- list-multi-asset-runs
+cargo run -q -p autonomy-cli -- run-multi-asset multi-worker-mining 10
+```
+
 List and generate deterministic demo reports:
 
 ```bash
@@ -155,6 +164,7 @@ currently supported run families:
 - risk runs;
 - comparative runs;
 - proposal runs;
+- multi-asset runs;
 - demo reports.
 
 `list-runs` prints deterministic kind/name pairs. `show-run` prints the run
@@ -200,6 +210,10 @@ outcome, and kernel execution authority.
 Proposal run output is deterministic and reports the advisory proposal boundary, kernel execution
 authority, proposal suggestion, acceptance, rejection, risk block, replay, objective, event, final
 tick, stop reason, and capsule fingerprint fields.
+
+Multi-asset run output is deterministic and reports run name, max steps, worker count, resource
+node count, storage count, event count, final tick, replay verification, objective satisfaction,
+and capsule fingerprint fields.
 
 Demo report output is deterministic and summarizes the manual delayed branch, local autonomy
 branch, bounded proposal run, advisory proposal boundary, kernel execution authority, replay
@@ -298,6 +312,8 @@ The current exit code mapping is:
 12 = comparative run failed
 13 = proposal run failed
 14 = demo report failed
+15 = run catalog lookup failed
+16 = multi-asset run failed
 ```
 
 Normal invalid input returns a stable error message and a non-zero exit code. The CLI should not panic for expected user errors.

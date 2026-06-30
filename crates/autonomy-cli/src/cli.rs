@@ -7,15 +7,16 @@ use autonomy_replay::{
     export_artifact_text, export_demo_report_lines, export_demo_report_markdown,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
     export_run_capsule_text, run_capsule_for_scenario, run_catalog, run_catalog_entry,
-    run_comparative, run_continuous, run_latency, run_mining_bootstrap, run_policy_gate,
-    run_proposal, run_proposal_adapter, run_risk, run_scheduled_mining,
+    run_comparative, run_continuous, run_latency, run_mining_bootstrap, run_multi_asset,
+    run_policy_gate, run_proposal, run_proposal_adapter, run_risk, run_scheduled_mining,
     run_worker_failure_recovery, scenario_manifest, supported_comparative_run_names,
     supported_continuous_run_names, supported_demo_report_names, supported_latency_run_names,
-    supported_proposal_run_names, supported_risk_run_names, supported_scenario_names,
-    validate_scenario_against_manifest, verify_scenario_evidence, ComparativeRunConfig,
-    ComparativeRunError, ComparativeRunResult, ContinuousRunConfig, ContinuousRunError,
-    ContinuousRunResult, DemoReport, DemoReportError, LatencyRunConfig, LatencyRunError,
-    LatencyRunResult, OperatorReport, OperatorReportError, ProposalRunConfig, ProposalRunError,
+    supported_multi_asset_run_names, supported_proposal_run_names, supported_risk_run_names,
+    supported_scenario_names, validate_scenario_against_manifest, verify_scenario_evidence,
+    ComparativeRunConfig, ComparativeRunError, ComparativeRunResult, ContinuousRunConfig,
+    ContinuousRunError, ContinuousRunResult, DemoReport, DemoReportError, LatencyRunConfig,
+    LatencyRunError, LatencyRunResult, MultiAssetRunConfig, MultiAssetRunError,
+    MultiAssetRunResult, OperatorReport, OperatorReportError, ProposalRunConfig, ProposalRunError,
     ProposalRunResult, RiskRunConfig, RiskRunError, RiskRunResult, RunCatalogEntry, ScenarioError,
     ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
     VerificationError, VerificationReport,
@@ -25,10 +26,11 @@ use autonomy_sim::{mining_bootstrap_objective, objective_satisfied, MINING_BOOTS
 use crate::output::{
     render_artifact_export, render_comparative_run_list, render_comparative_run_result,
     render_continuous_run_list, render_continuous_run_result, render_demo_report_list,
-    render_latency_run_list, render_latency_run_result, render_proposal_run_list,
-    render_proposal_run_result, render_risk_run_list, render_risk_run_result, render_run_catalog,
-    render_run_catalog_entry, render_scenario_list, render_scenario_manifest,
-    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
+    render_latency_run_list, render_latency_run_result, render_multi_asset_run_list,
+    render_multi_asset_run_result, render_proposal_run_list, render_proposal_run_result,
+    render_risk_run_list, render_risk_run_result, render_run_catalog, render_run_catalog_entry,
+    render_scenario_list, render_scenario_manifest, render_scenario_manifest_validation,
+    render_scenario_summary, render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -47,6 +49,7 @@ pub const EXIT_COMPARATIVE_RUN_FAILED: i32 = 12;
 pub const EXIT_PROPOSAL_RUN_FAILED: i32 = 13;
 pub const EXIT_DEMO_REPORT_FAILED: i32 = 14;
 pub const EXIT_RUN_CATALOG_FAILED: i32 = 15;
+pub const EXIT_MULTI_ASSET_RUN_FAILED: i32 = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -163,6 +166,8 @@ pub enum CliError {
     UnsupportedDemoReport(String),
     UnsupportedDemoReportFormat(String),
     UnsupportedRun(String),
+    UnsupportedMultiAssetRun(String),
+    InvalidMultiAssetMaxSteps(String),
 }
 
 impl CliError {
@@ -197,6 +202,9 @@ impl CliError {
                 EXIT_DEMO_REPORT_FAILED
             }
             Self::UnsupportedRun(_) => EXIT_RUN_CATALOG_FAILED,
+            Self::UnsupportedMultiAssetRun(_) | Self::InvalidMultiAssetMaxSteps(_) => {
+                EXIT_MULTI_ASSET_RUN_FAILED
+            }
         }
     }
 }
@@ -268,6 +276,12 @@ impl fmt::Display for CliError {
                 write!(f, "unsupported demo report format '{format}'")
             }
             Self::UnsupportedRun(name) => write!(f, "unsupported run '{name}'"),
+            Self::UnsupportedMultiAssetRun(name) => {
+                write!(f, "unsupported multi-asset run '{name}'")
+            }
+            Self::InvalidMultiAssetMaxSteps(value) => {
+                write!(f, "invalid multi-asset max steps '{value}'")
+            }
         }
     }
 }
@@ -302,6 +316,10 @@ pub fn list_demo_reports() -> &'static [&'static str] {
     supported_demo_report_names()
 }
 
+pub fn list_multi_asset_runs() -> &'static [&'static str] {
+    supported_multi_asset_run_names()
+}
+
 pub fn list_runs() -> &'static [RunCatalogEntry] {
     run_catalog()
 }
@@ -317,6 +335,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["list-comparative-runs"] => Ok(render_comparative_run_list(list_comparative_runs())),
         ["list-proposal-runs"] => Ok(render_proposal_run_list(list_proposal_runs())),
         ["list-demo-reports"] => Ok(render_demo_report_list(list_demo_reports())),
+        ["list-multi-asset-runs"] => Ok(render_multi_asset_run_list(list_multi_asset_runs())),
         ["run-continuous", name, max_steps] => {
             let result = run_cli_continuous(name, max_steps)?;
             Ok(render_continuous_run_result(&result))
@@ -336,6 +355,10 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         ["run-proposal", name, max_steps] => {
             let result = run_cli_proposal(name, max_steps)?;
             Ok(render_proposal_run_result(&result))
+        }
+        ["run-multi-asset", name, max_steps] => {
+            let result = run_cli_multi_asset(name, max_steps)?;
+            Ok(render_multi_asset_run_result(&result))
         }
         ["demo-report", name, format] => {
             let format = DemoReportFormat::parse(format)?;
@@ -377,7 +400,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-runs, list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, list-proposal-runs, list-demo-reports, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-proposal <proposal-run-name> <max-steps>, demo-report <demo-report-name> <markdown|lines>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, show-run <run-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-runs, list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, list-proposal-runs, list-demo-reports, list-multi-asset-runs, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-proposal <proposal-run-name> <max-steps>, run-multi-asset <multi-asset-run-name> <max-steps>, demo-report <demo-report-name> <markdown|lines>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, show-run <run-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -501,6 +524,26 @@ pub fn run_cli_proposal(name: &str, max_steps: &str) -> Result<ProposalRunResult
     })
     .map_err(|error| match error {
         ProposalRunError::UnsupportedProposalRun(name) => CliError::UnsupportedProposalRun(name),
+    })
+}
+
+pub fn run_cli_multi_asset(name: &str, max_steps: &str) -> Result<MultiAssetRunResult, CliError> {
+    if !list_multi_asset_runs().contains(&name) {
+        return Err(CliError::UnsupportedMultiAssetRun(name.to_string()));
+    }
+
+    let max_steps = max_steps
+        .parse::<u32>()
+        .map_err(|_| CliError::InvalidMultiAssetMaxSteps(max_steps.to_string()))?;
+
+    run_multi_asset(MultiAssetRunConfig {
+        scenario_name: "multi-worker-mining",
+        max_steps,
+    })
+    .map_err(|error| match error {
+        MultiAssetRunError::UnsupportedMultiAssetRun(name) => {
+            CliError::UnsupportedMultiAssetRun(name)
+        }
     })
 }
 
@@ -651,9 +694,9 @@ mod tests {
         CliError, CliScenario, DemoReportFormat, OperatorReportFormat, EXIT_ARTIFACT_FAILED,
         EXIT_CAPSULE_FAILED, EXIT_COMPARATIVE_RUN_FAILED, EXIT_CONTINUOUS_RUN_FAILED,
         EXIT_DEMO_REPORT_FAILED, EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED,
-        EXIT_OPERATOR_REPORT_FAILED, EXIT_PROPOSAL_RUN_FAILED, EXIT_RISK_RUN_FAILED,
-        EXIT_RUN_CATALOG_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
-        EXIT_VERIFICATION_FAILED,
+        EXIT_MULTI_ASSET_RUN_FAILED, EXIT_OPERATOR_REPORT_FAILED, EXIT_PROPOSAL_RUN_FAILED,
+        EXIT_RISK_RUN_FAILED, EXIT_RUN_CATALOG_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
+        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -824,12 +867,22 @@ mod tests {
     }
 
     #[test]
+    fn list_multi_asset_runs_output_is_stable() {
+        let output = run_cli(["list-multi-asset-runs"]).expect("list should succeed");
+
+        assert_eq!(
+            output,
+            "supported_multi_asset_runs:\n- multi-worker-mining\n"
+        );
+    }
+
+    #[test]
     fn list_runs_output_is_stable() {
         let output = run_cli(["list-runs"]).expect("list should succeed");
 
         assert_eq!(
             output,
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- proposal bounded-proposal-risk\n- demo-report latency-risk-demo\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n"
         );
     }
 
@@ -1041,6 +1094,39 @@ mod tests {
         assert_eq!(
             run_cli(["run-proposal", "bounded-proposal-risk", "ten"]),
             Err(CliError::InvalidProposalMaxSteps("ten".to_string()))
+        );
+    }
+
+    #[test]
+    fn run_multi_asset_output_is_deterministic() {
+        let first = run_cli(["run-multi-asset", "multi-worker-mining", "10"])
+            .expect("multi-asset run should succeed");
+        let second = run_cli(["run-multi-asset", "multi-worker-mining", "10"])
+            .expect("multi-asset run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("multi_asset_run: multi-worker-mining\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("max_steps: 10\n"));
+        assert!(first.contains("workers: 2\n"));
+        assert!(first.contains("resource_nodes: 2\n"));
+        assert!(first.contains("storages: 1\n"));
+        assert!(first.contains("events: 19\n"));
+        assert!(first.contains("final_tick: 4\n"));
+        assert!(first.contains("replay_verified: true\n"));
+        assert!(first.contains("objective_satisfied: true\n"));
+        assert!(first.contains("capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn unsupported_multi_asset_inputs_fail_deterministically() {
+        assert_eq!(
+            run_cli(["run-multi-asset", "missing", "10"]),
+            Err(CliError::UnsupportedMultiAssetRun("missing".to_string()))
+        );
+        assert_eq!(
+            run_cli(["run-multi-asset", "multi-worker-mining", "ten"]),
+            Err(CliError::InvalidMultiAssetMaxSteps("ten".to_string()))
         );
     }
 
@@ -1492,6 +1578,10 @@ mod tests {
             Err(CliError::InvalidUsage(_))
         ));
         assert!(matches!(
+            run_cli(["run-multi-asset", "multi-worker-mining"]),
+            Err(CliError::InvalidUsage(_))
+        ));
+        assert!(matches!(
             run_cli(["demo-report", "latency-risk-demo"]),
             Err(CliError::InvalidUsage(_))
         ));
@@ -1608,6 +1698,17 @@ mod tests {
             assert!(!output.contains("2026-"));
             assert!(!output.contains("UTC"));
         }
+    }
+
+    #[test]
+    fn multi_asset_run_output_does_not_include_absolute_paths_or_timestamps() {
+        let output = run_cli(["run-multi-asset", "multi-worker-mining", "10"])
+            .expect("multi-asset run should render");
+
+        assert!(!output.contains("/home/"));
+        assert!(!output.contains("Projects/piestyx"));
+        assert!(!output.contains("2026-"));
+        assert!(!output.contains("UTC"));
     }
 
     fn capsule_fingerprint_line(output: &str) -> &str {
@@ -1727,6 +1828,14 @@ mod tests {
         assert_eq!(
             CliError::UnsupportedRun("bad".to_string()).exit_code(),
             EXIT_RUN_CATALOG_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedMultiAssetRun("bad".to_string()).exit_code(),
+            EXIT_MULTI_ASSET_RUN_FAILED
+        );
+        assert_eq!(
+            CliError::InvalidMultiAssetMaxSteps("bad".to_string()).exit_code(),
+            EXIT_MULTI_ASSET_RUN_FAILED
         );
     }
 }

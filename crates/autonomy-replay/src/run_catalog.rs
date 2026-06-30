@@ -12,6 +12,7 @@ const RUN_NAMES: &[&str] = &[
     "risk-shift-mining",
     "manual-vs-autonomy-risk",
     "bounded-proposal-risk",
+    "multi-worker-mining",
     "latency-risk-demo",
 ];
 
@@ -78,6 +79,12 @@ const RUN_CATALOG: &[RunCatalogEntry] = &[
         primary_command: "cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10",
     },
     RunCatalogEntry {
+        name: "multi-worker-mining",
+        kind: RunKind::MultiAsset,
+        purpose: "Scripted deterministic two-worker, two-resource-node mining run.",
+        primary_command: "cargo run -q -p autonomy-cli -- run-multi-asset multi-worker-mining 10",
+    },
+    RunCatalogEntry {
         name: "latency-risk-demo",
         kind: RunKind::DemoReport,
         purpose: "Side-by-side latency/risk demonstration report.",
@@ -93,6 +100,7 @@ pub enum RunKind {
     Risk,
     Comparative,
     Proposal,
+    MultiAsset,
     DemoReport,
 }
 
@@ -105,6 +113,7 @@ impl RunKind {
             Self::Risk => "risk",
             Self::Comparative => "comparative",
             Self::Proposal => "proposal",
+            Self::MultiAsset => "multi-asset",
             Self::DemoReport => "demo-report",
         }
     }
@@ -164,6 +173,7 @@ mod tests {
                 "risk-shift-mining",
                 "manual-vs-autonomy-risk",
                 "bounded-proposal-risk",
+                "multi-worker-mining",
                 "latency-risk-demo",
             ]
         );
