@@ -60,6 +60,12 @@ List supported continuous runs:
 cargo run -p autonomy-cli -- list-continuous-runs
 ```
 
+The same run is also visible through the unified catalog:
+
+```bash
+cargo run -q -p autonomy-cli -- list-runs
+```
+
 Run continuous mining for a bounded number of steps:
 
 ```bash

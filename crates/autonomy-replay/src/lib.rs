@@ -10,6 +10,7 @@ pub mod operator_report;
 pub mod replay;
 pub mod risk;
 pub mod run_capsule;
+pub mod run_catalog;
 pub mod scenario;
 pub mod scenario_registry;
 pub mod telemetry;
@@ -80,6 +81,9 @@ pub use run_capsule::{
     fingerprint_run_capsule, fingerprint_state_summary, run_capsule_for_scenario, summarize_events,
     summarize_state, EventSummary, RunCapsule, RunCapsuleFingerprints, RunCapsuleStatus,
     StateSummary,
+};
+pub use run_catalog::{
+    run_catalog, run_catalog_entry, supported_run_names, RunCatalogEntry, RunCatalogError, RunKind,
 };
 pub use scenario::{
     mining_bootstrap_stockpile_quantity, run_mining_bootstrap, run_policy_gate,

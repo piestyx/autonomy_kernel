@@ -1,7 +1,7 @@
 use autonomy_replay::{
     export_manifest_validation_text, export_scenario_manifest_text,
     export_verification_report_text, ComparativeRunResult, ContinuousRunResult, ControlMode,
-    LatencyRunResult, ProposalRunResult, RiskRunResult, ScenarioManifest,
+    LatencyRunResult, ProposalRunResult, RiskRunResult, RunCatalogEntry, ScenarioManifest,
     ScenarioManifestValidation, VerificationReport,
 };
 
@@ -74,6 +74,35 @@ pub fn render_demo_report_list(reports: &[&str]) -> String {
         output.push_str(report);
         output.push('\n');
     }
+    output
+}
+
+pub fn render_run_catalog(entries: &[RunCatalogEntry]) -> String {
+    let mut output = String::from("supported_runs:\n");
+    for entry in entries {
+        output.push_str("- ");
+        output.push_str(entry.kind.label());
+        output.push(' ');
+        output.push_str(entry.name);
+        output.push('\n');
+    }
+    output
+}
+
+pub fn render_run_catalog_entry(entry: &RunCatalogEntry) -> String {
+    let mut output = String::new();
+    output.push_str("run: ");
+    output.push_str(entry.name);
+    output.push('\n');
+    output.push_str("kind: ");
+    output.push_str(entry.kind.label());
+    output.push('\n');
+    output.push_str("purpose: ");
+    output.push_str(entry.purpose);
+    output.push('\n');
+    output.push_str("primary_command: ");
+    output.push_str(entry.primary_command);
+    output.push('\n');
     output
 }
 
@@ -388,7 +417,7 @@ mod tests {
         output::{
             render_comparative_run_list, render_continuous_run_list, render_demo_report_list,
             render_error, render_latency_run_list, render_proposal_run_list, render_risk_run_list,
-            render_scenario_summary,
+            render_run_catalog, render_run_catalog_entry, render_scenario_summary,
         },
     };
 
@@ -461,6 +490,41 @@ mod tests {
         assert_eq!(
             render_demo_report_list(&["latency-risk-demo"]),
             "supported_demo_reports:\n- latency-risk-demo\n"
+        );
+    }
+
+    #[test]
+    fn run_catalog_output_is_stable() {
+        assert_eq!(
+            render_run_catalog(&[
+                autonomy_replay::RunCatalogEntry {
+                    name: "mining-bootstrap",
+                    kind: autonomy_replay::RunKind::FixedScenario,
+                    purpose: "ignored",
+                    primary_command: "ignored",
+                },
+                autonomy_replay::RunCatalogEntry {
+                    name: "latency-risk-demo",
+                    kind: autonomy_replay::RunKind::DemoReport,
+                    purpose: "ignored",
+                    primary_command: "ignored",
+                },
+            ]),
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- demo-report latency-risk-demo\n"
+        );
+    }
+
+    #[test]
+    fn run_catalog_entry_output_is_stable() {
+        assert_eq!(
+            render_run_catalog_entry(&autonomy_replay::RunCatalogEntry {
+                name: "latency-risk-demo",
+                kind: autonomy_replay::RunKind::DemoReport,
+                purpose: "Side-by-side latency/risk demonstration report.",
+                primary_command:
+                    "cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown",
+            }),
+            "run: latency-risk-demo\nkind: demo-report\npurpose: Side-by-side latency/risk demonstration report.\nprimary_command: cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown\n"
         );
     }
 }

@@ -1,6 +1,8 @@
 # Scenario Registry
 
 WP16 adds a deterministic scenario registry and manifest model.
+WP29 adds a separate unified run catalog that covers non-scenario run families
+as well.
 
 The registry is the single source of truth for known scenario metadata. It formalizes which
 scenarios are supported, what each scenario is intended to prove, which CLI commands apply, and
@@ -24,6 +26,10 @@ record:
 
 The registry is metadata. It does not execute scenarios by itself and does not replace scenario
 runners, replay, verification, or run capsules.
+
+The registry remains fixed-scenario-specific. Continuous, latency, risk,
+comparative, proposal, and demo-report surfaces are catalogued separately in the
+unified run catalog.
 
 ## Supported Scenarios
 
@@ -70,6 +76,13 @@ The existing scenario list is backed by the registry:
 
 ```bash
 cargo run -p autonomy-cli -- list-scenarios
+```
+
+For unified discovery across all run families, use:
+
+```bash
+cargo run -q -p autonomy-cli -- list-runs
+cargo run -q -p autonomy-cli -- show-run latency-risk-demo
 ```
 
 ## Fingerprints

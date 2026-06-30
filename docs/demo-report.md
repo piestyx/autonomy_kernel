@@ -48,6 +48,12 @@ List supported demo reports:
 cargo run -q -p autonomy-cli -- list-demo-reports
 ```
 
+The demo report is also visible through the unified run catalog:
+
+```bash
+cargo run -q -p autonomy-cli -- show-run latency-risk-demo
+```
+
 Generate markdown:
 
 ```bash

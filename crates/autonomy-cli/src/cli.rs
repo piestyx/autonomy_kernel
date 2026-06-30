@@ -6,16 +6,17 @@ use autonomy_replay::{
     build_causal_artifact, build_demo_report, build_operator_report, export_artifact_lines,
     export_artifact_text, export_demo_report_lines, export_demo_report_markdown,
     export_operator_report_lines, export_operator_report_markdown, export_run_capsule_lines,
-    export_run_capsule_text, run_capsule_for_scenario, run_comparative, run_continuous,
-    run_latency, run_mining_bootstrap, run_policy_gate, run_proposal, run_proposal_adapter,
-    run_risk, run_scheduled_mining, run_worker_failure_recovery, scenario_manifest,
-    supported_comparative_run_names, supported_continuous_run_names, supported_demo_report_names,
-    supported_latency_run_names, supported_proposal_run_names, supported_risk_run_names,
-    supported_scenario_names, validate_scenario_against_manifest, verify_scenario_evidence,
-    ComparativeRunConfig, ComparativeRunError, ComparativeRunResult, ContinuousRunConfig,
-    ContinuousRunError, ContinuousRunResult, DemoReport, DemoReportError, LatencyRunConfig,
-    LatencyRunError, LatencyRunResult, OperatorReport, OperatorReportError, ProposalRunConfig,
-    ProposalRunError, ProposalRunResult, RiskRunConfig, RiskRunError, RiskRunResult, ScenarioError,
+    export_run_capsule_text, run_capsule_for_scenario, run_catalog, run_catalog_entry,
+    run_comparative, run_continuous, run_latency, run_mining_bootstrap, run_policy_gate,
+    run_proposal, run_proposal_adapter, run_risk, run_scheduled_mining,
+    run_worker_failure_recovery, scenario_manifest, supported_comparative_run_names,
+    supported_continuous_run_names, supported_demo_report_names, supported_latency_run_names,
+    supported_proposal_run_names, supported_risk_run_names, supported_scenario_names,
+    validate_scenario_against_manifest, verify_scenario_evidence, ComparativeRunConfig,
+    ComparativeRunError, ComparativeRunResult, ContinuousRunConfig, ContinuousRunError,
+    ContinuousRunResult, DemoReport, DemoReportError, LatencyRunConfig, LatencyRunError,
+    LatencyRunResult, OperatorReport, OperatorReportError, ProposalRunConfig, ProposalRunError,
+    ProposalRunResult, RiskRunConfig, RiskRunError, RiskRunResult, RunCatalogEntry, ScenarioError,
     ScenarioManifest, ScenarioManifestValidation, ScenarioRegistryError, ScenarioRun,
     VerificationError, VerificationReport,
 };
@@ -25,9 +26,9 @@ use crate::output::{
     render_artifact_export, render_comparative_run_list, render_comparative_run_result,
     render_continuous_run_list, render_continuous_run_result, render_demo_report_list,
     render_latency_run_list, render_latency_run_result, render_proposal_run_list,
-    render_proposal_run_result, render_risk_run_list, render_risk_run_result, render_scenario_list,
-    render_scenario_manifest, render_scenario_manifest_validation, render_scenario_summary,
-    render_verification_report,
+    render_proposal_run_result, render_risk_run_list, render_risk_run_result, render_run_catalog,
+    render_run_catalog_entry, render_scenario_list, render_scenario_manifest,
+    render_scenario_manifest_validation, render_scenario_summary, render_verification_report,
 };
 
 pub const EXIT_SUCCESS: i32 = 0;
@@ -45,6 +46,7 @@ pub const EXIT_RISK_RUN_FAILED: i32 = 11;
 pub const EXIT_COMPARATIVE_RUN_FAILED: i32 = 12;
 pub const EXIT_PROPOSAL_RUN_FAILED: i32 = 13;
 pub const EXIT_DEMO_REPORT_FAILED: i32 = 14;
+pub const EXIT_RUN_CATALOG_FAILED: i32 = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliScenario {
@@ -160,6 +162,7 @@ pub enum CliError {
     InvalidProposalMaxSteps(String),
     UnsupportedDemoReport(String),
     UnsupportedDemoReportFormat(String),
+    UnsupportedRun(String),
 }
 
 impl CliError {
@@ -193,6 +196,7 @@ impl CliError {
             Self::UnsupportedDemoReport(_) | Self::UnsupportedDemoReportFormat(_) => {
                 EXIT_DEMO_REPORT_FAILED
             }
+            Self::UnsupportedRun(_) => EXIT_RUN_CATALOG_FAILED,
         }
     }
 }
@@ -263,6 +267,7 @@ impl fmt::Display for CliError {
             Self::UnsupportedDemoReportFormat(format) => {
                 write!(f, "unsupported demo report format '{format}'")
             }
+            Self::UnsupportedRun(name) => write!(f, "unsupported run '{name}'"),
         }
     }
 }
@@ -297,9 +302,14 @@ pub fn list_demo_reports() -> &'static [&'static str] {
     supported_demo_report_names()
 }
 
+pub fn list_runs() -> &'static [RunCatalogEntry] {
+    run_catalog()
+}
+
 pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, CliError> {
     let args: Vec<&str> = args.into_iter().collect();
     match args.as_slice() {
+        ["list-runs"] => Ok(render_run_catalog(list_runs())),
         ["list-scenarios"] => Ok(render_scenario_list(list_scenarios())),
         ["list-continuous-runs"] => Ok(render_continuous_run_list(list_continuous_runs())),
         ["list-latency-runs"] => Ok(render_latency_run_list(list_latency_runs())),
@@ -352,6 +362,10 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
             let manifest = show_cli_scenario(name)?;
             Ok(render_scenario_manifest(manifest))
         }
+        ["show-run", name] => {
+            let entry = show_cli_run(name)?;
+            Ok(render_run_catalog_entry(entry))
+        }
         ["validate-scenario-manifest", name] => {
             let validation = validate_cli_scenario_manifest(name)?;
             Ok(render_scenario_manifest_validation(&validation))
@@ -363,7 +377,7 @@ pub fn run_cli<'a>(args: impl IntoIterator<Item = &'a str>) -> Result<String, Cl
         }
         [] => Err(CliError::InvalidUsage("missing command")),
         _ => Err(CliError::InvalidUsage(
-            "expected list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, list-proposal-runs, list-demo-reports, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-proposal <proposal-run-name> <max-steps>, demo-report <demo-report-name> <markdown|lines>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
+            "expected list-runs, list-scenarios, list-continuous-runs, list-latency-runs, list-risk-runs, list-comparative-runs, list-proposal-runs, list-demo-reports, run-continuous <continuous-run-name> <max-steps>, run-latency <latency-run-name> <max-steps> <latency-ticks>, run-risk <risk-run-name> <max-steps>, run-comparative <comparative-run-name> <max-steps> <latency-ticks>, run-proposal <proposal-run-name> <max-steps>, demo-report <demo-report-name> <markdown|lines>, run-scenario <scenario-name>, export-artifact <scenario-name> <format>, export-capsule <scenario-name> <format>, verify-scenario <scenario-name>, show-scenario <scenario-name>, show-run <run-name>, validate-scenario-manifest <scenario-name>, or operator-report <scenario-name> [markdown|lines]",
         )),
     }
 }
@@ -553,6 +567,10 @@ pub fn show_cli_scenario(name: &str) -> Result<&'static ScenarioManifest, CliErr
     scenario_manifest(name).ok_or_else(|| CliError::UnsupportedScenario(name.to_string()))
 }
 
+pub fn show_cli_run(name: &str) -> Result<&'static RunCatalogEntry, CliError> {
+    run_catalog_entry(name).ok_or_else(|| CliError::UnsupportedRun(name.to_string()))
+}
+
 pub fn validate_cli_scenario_manifest(name: &str) -> Result<ScenarioManifestValidation, CliError> {
     let scenario = CliScenario::parse(name)?;
     validate_scenario_against_manifest(scenario.name()).map_err(|error| match error {
@@ -628,13 +646,14 @@ fn summary_from_run(scenario: CliScenario, run: &ScenarioRun) -> CliScenarioSumm
 mod tests {
     use super::{
         build_cli_demo_report, build_cli_operator_report, export_cli_artifact, export_cli_capsule,
-        export_cli_operator_report, list_scenarios, run_cli, run_cli_scenario, show_cli_scenario,
-        validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat, CliError, CliScenario,
-        DemoReportFormat, OperatorReportFormat, EXIT_ARTIFACT_FAILED, EXIT_CAPSULE_FAILED,
-        EXIT_COMPARATIVE_RUN_FAILED, EXIT_CONTINUOUS_RUN_FAILED, EXIT_DEMO_REPORT_FAILED,
-        EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED, EXIT_OPERATOR_REPORT_FAILED,
-        EXIT_PROPOSAL_RUN_FAILED, EXIT_RISK_RUN_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS,
-        EXIT_UNSUPPORTED_SCENARIO, EXIT_VERIFICATION_FAILED,
+        export_cli_operator_report, list_scenarios, run_cli, run_cli_scenario, show_cli_run,
+        show_cli_scenario, validate_cli_scenario_manifest, verify_cli_scenario, ArtifactFormat,
+        CliError, CliScenario, DemoReportFormat, OperatorReportFormat, EXIT_ARTIFACT_FAILED,
+        EXIT_CAPSULE_FAILED, EXIT_COMPARATIVE_RUN_FAILED, EXIT_CONTINUOUS_RUN_FAILED,
+        EXIT_DEMO_REPORT_FAILED, EXIT_INVALID_USAGE, EXIT_MANIFEST_VALIDATION_FAILED,
+        EXIT_OPERATOR_REPORT_FAILED, EXIT_PROPOSAL_RUN_FAILED, EXIT_RISK_RUN_FAILED,
+        EXIT_RUN_CATALOG_FAILED, EXIT_SCENARIO_FAILED, EXIT_SUCCESS, EXIT_UNSUPPORTED_SCENARIO,
+        EXIT_VERIFICATION_FAILED,
     };
 
     #[test]
@@ -802,6 +821,16 @@ mod tests {
         let output = run_cli(["list-demo-reports"]).expect("list should succeed");
 
         assert_eq!(output, "supported_demo_reports:\n- latency-risk-demo\n");
+    }
+
+    #[test]
+    fn list_runs_output_is_stable() {
+        let output = run_cli(["list-runs"]).expect("list should succeed");
+
+        assert_eq!(
+            output,
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- proposal bounded-proposal-risk\n- demo-report latency-risk-demo\n"
+        );
     }
 
     #[test]
@@ -1213,6 +1242,20 @@ mod tests {
     }
 
     #[test]
+    fn show_run_latency_risk_demo_is_deterministic() {
+        let first = run_cli(["show-run", "latency-risk-demo"]).expect("run catalog should render");
+        let second = run_cli(["show-run", "latency-risk-demo"]).expect("run catalog should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("run: latency-risk-demo\n"));
+        assert!(first.contains("kind: demo-report\n"));
+        assert!(first.contains("purpose: Side-by-side latency/risk demonstration report.\n"));
+        assert!(first.contains(
+            "primary_command: cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown\n"
+        ));
+    }
+
+    #[test]
     fn validate_scenario_manifest_scheduled_mining_passes_deterministically() {
         let first = run_cli(["validate-scenario-manifest", "scheduled-mining"])
             .expect("manifest validation should pass");
@@ -1232,6 +1275,14 @@ mod tests {
 
         assert_eq!(manifest.title, "Policy Gate");
         assert_eq!(manifest.expected.event_count, 11);
+    }
+
+    #[test]
+    fn show_cli_run_returns_catalog_entry() {
+        let entry = show_cli_run("continuous-mining").expect("entry should exist");
+
+        assert_eq!(entry.name, "continuous-mining");
+        assert_eq!(entry.kind.label(), "continuous");
     }
 
     #[test]
@@ -1382,6 +1433,14 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_show_run_fails_deterministically() {
+        assert_eq!(
+            run_cli(["show-run", "unknown"]),
+            Err(CliError::UnsupportedRun("unknown".to_string()))
+        );
+    }
+
+    #[test]
     fn unsupported_validate_scenario_manifest_fails_deterministically() {
         assert_eq!(
             run_cli(["validate-scenario-manifest", "unknown"]),
@@ -1402,6 +1461,10 @@ mod tests {
         ));
         assert!(matches!(
             run_cli(["show-scenario"]),
+            Err(CliError::InvalidUsage(_))
+        ));
+        assert!(matches!(
+            run_cli(["show-run"]),
             Err(CliError::InvalidUsage(_))
         ));
         assert!(matches!(
@@ -1479,6 +1542,7 @@ mod tests {
             run_cli(["show-scenario", "proposal-adapter"]).expect("manifest should render"),
             run_cli(["validate-scenario-manifest", "scheduled-mining"])
                 .expect("manifest validation should render"),
+            run_cli(["show-run", "latency-risk-demo"]).expect("run catalog should render"),
         ] {
             assert!(!output.contains("/home/"));
             assert!(!output.contains("Projects/piestyx"));
@@ -1659,6 +1723,10 @@ mod tests {
         assert_eq!(
             CliError::UnsupportedDemoReportFormat("bad".to_string()).exit_code(),
             EXIT_DEMO_REPORT_FAILED
+        );
+        assert_eq!(
+            CliError::UnsupportedRun("bad".to_string()).exit_code(),
+            EXIT_RUN_CATALOG_FAILED
         );
     }
 }

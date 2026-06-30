@@ -17,6 +17,9 @@ WP22 adds deterministic telemetry/risk-run commands.
 WP23 adds deterministic comparative-run commands.
 WP24 adds deterministic bounded-proposal-run commands.
 WP25 adds deterministic demo-report bundle commands.
+WP29 adds a unified run catalog for deterministic discovery across scenarios,
+continuous runs, latency runs, risk runs, comparative runs, proposal runs, and
+demo reports.
 
 WP12 connects the optional BEAM adapter to this CLI through a controlled process boundary. The adapter allowlists scenario names and artifact formats before invoking the CLI and uses argument-list process calls rather than shell strings.
 
@@ -26,6 +29,12 @@ List supported scenarios:
 
 ```bash
 cargo run -q -p autonomy-cli -- list-scenarios
+```
+
+List all supported runs from one catalog:
+
+```bash
+cargo run -q -p autonomy-cli -- list-runs
 ```
 
 Run a supported scenario:
@@ -59,6 +68,12 @@ Show scenario manifest metadata:
 
 ```bash
 cargo run -q -p autonomy-cli -- show-scenario scheduled-mining
+```
+
+Show unified run metadata:
+
+```bash
+cargo run -q -p autonomy-cli -- show-run latency-risk-demo
 ```
 
 Validate scenario evidence against the manifest:
@@ -128,6 +143,22 @@ policy-gate
 scheduled-mining
 proposal-adapter
 ```
+
+## Unified Run Catalog
+
+The unified run catalog provides one deterministic discovery surface for all
+currently supported run families:
+
+- fixed scenarios;
+- continuous runs;
+- latency runs;
+- risk runs;
+- comparative runs;
+- proposal runs;
+- demo reports.
+
+`list-runs` prints deterministic kind/name pairs. `show-run` prints the run
+name, kind, purpose, and primary command without executing the run.
 
 ## Artifact Formats
 

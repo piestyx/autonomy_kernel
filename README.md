@@ -109,6 +109,12 @@ List scenarios:
 cargo run -q -p autonomy-cli -- list-scenarios
 ```
 
+List all supported runs from one catalog:
+
+```bash
+cargo run -q -p autonomy-cli -- list-runs
+```
+
 Run a known scenario:
 
 ```bash
@@ -122,6 +128,7 @@ cargo run -q -p autonomy-cli -- export-artifact scheduled-mining text
 cargo run -q -p autonomy-cli -- export-capsule scheduled-mining lines
 cargo run -q -p autonomy-cli -- verify-scenario scheduled-mining
 cargo run -q -p autonomy-cli -- show-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- show-run latency-risk-demo
 cargo run -q -p autonomy-cli -- validate-scenario-manifest scheduled-mining
 cargo run -q -p autonomy-cli -- operator-report scheduled-mining markdown
 cargo run -q -p autonomy-cli -- list-continuous-runs
