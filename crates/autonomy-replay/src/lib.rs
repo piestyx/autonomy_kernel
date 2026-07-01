@@ -4,6 +4,7 @@ pub mod causal_graph;
 pub mod command_latency;
 pub mod comparative_run;
 pub mod continuous_run;
+pub mod controller_harness;
 pub mod demo_report;
 pub mod event_log;
 pub mod multi_asset_run;
@@ -47,6 +48,11 @@ pub use continuous_run::{
     continuous_run_capsule, run_continuous, run_continuous_mining, supported_continuous_run_names,
     ContinuousMiningDriver, ContinuousRunConfig, ContinuousRunDriver, ContinuousRunError,
     ContinuousRunResult, ContinuousRunStatus, ContinuousRunStopReason, DriverStep,
+};
+pub use controller_harness::{
+    execute_controller_decisions, execute_controller_tick, ControllerExecutionInput,
+    ControllerExecutionOutcome, ControllerExecutionResult, ControllerExecutionStatus,
+    TaskRiskProjection,
 };
 pub use demo_report::{
     build_demo_report, export_demo_report_lines, export_demo_report_markdown,

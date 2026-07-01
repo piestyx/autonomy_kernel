@@ -56,6 +56,10 @@ The repository currently includes:
 - deterministic scenario registry manifests;
 - deterministic operator reports;
 - deterministic demo report bundles;
+- deterministic mission goals, task phases, task recovery semantics, and bounded
+  controller decisions for local autonomy prototypes;
+- a deterministic controller execution harness that routes bounded controller
+  decisions through risk, policy, reducer, and event recording paths;
 - a bounded deterministic continuous run loop with `continuous-mining`;
 - a deterministic delayed-command latency run with `latency-manual-mining`;
 - a deterministic telemetry/risk run with `risk-shift-mining`;
