@@ -7,6 +7,7 @@ pub mod continuous_run;
 pub mod controller_harness;
 pub mod demo_report;
 pub mod event_log;
+pub mod mission_loop;
 pub mod multi_asset_run;
 pub mod operator_report;
 pub mod replay;
@@ -71,6 +72,11 @@ pub use event_log::{
     record_task_assigned, record_task_created, record_telemetry_updated, record_worker_failure,
     record_worker_recovery, EventEnvelope, EventKind, EventLog, ExecutionError,
     ScheduledExecutionError,
+};
+pub use mission_loop::{
+    execute_mission_loop, MissionExecutionLoopInput, MissionExecutionLoopResult,
+    MissionExecutionStopReason, MissionExecutionTick, MissionRecoveryExecutionOutcome,
+    MissionRecoveryExecutionStatus,
 };
 pub use multi_asset_run::{
     build_multi_worker_mining_world, multi_asset_run_capsule, multi_worker_mining_assignments,
