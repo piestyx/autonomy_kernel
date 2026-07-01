@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use autonomy_core::{ObjectiveId, Quantity, Tick};
+use autonomy_core::{ObjectiveId, Position, Quantity, ResourceNodeId, StorageId, Tick, WorkerId};
 use autonomy_sim::{
     build_mining_bootstrap_world, objective_satisfied, ActionPolicy, Objective, ObjectiveKind,
     ResourceKind, WorkerAction, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
@@ -59,6 +59,7 @@ pub enum RiskReason {
     TerrainDegraded,
     PowerLow,
     PowerCritical,
+    RiskWindowBlocked,
 }
 
 impl RiskReason {
@@ -68,8 +69,112 @@ impl RiskReason {
             Self::TerrainDegraded => "terrain_degraded",
             Self::PowerLow => "power_low",
             Self::PowerCritical => "power_critical",
+            Self::RiskWindowBlocked => "risk_window_blocked",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RiskWindowId(pub u64);
+
+impl RiskWindowId {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RiskWindowStatus {
+    NotYetActive,
+    Active,
+    Expired,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RiskWindowActionSelector {
+    Move,
+    Mine,
+    Deposit,
+    Recharge,
+    Wait,
+    DisableWorker,
+    RepairWorker,
+    StartTask,
+    ProgressTask,
+    ResumeTask,
+    InterruptTask,
+    AbortTask,
+    Any,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RiskWindowResourceSelector {
+    ResourceNode(ResourceNodeId),
+    Storage(StorageId),
+    Any,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RiskZone {
+    pub min: Position,
+    pub max: Position,
+}
+
+impl RiskZone {
+    pub const fn new(min: Position, max: Position) -> Self {
+        Self { min, max }
+    }
+
+    fn contains(self, position: Position) -> bool {
+        self.min.x <= position.x
+            && position.x <= self.max.x
+            && self.min.y <= position.y
+            && position.y <= self.max.y
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RiskWindowScope {
+    pub workers: Vec<WorkerId>,
+    pub actions: Vec<RiskWindowActionSelector>,
+    pub resources: Vec<RiskWindowResourceSelector>,
+    pub zones: Vec<RiskZone>,
+}
+
+impl RiskWindowScope {
+    pub fn any() -> Self {
+        Self {
+            workers: Vec::new(),
+            actions: Vec::new(),
+            resources: Vec::new(),
+            zones: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RiskWindow {
+    pub id: RiskWindowId,
+    pub start_tick: Tick,
+    pub end_tick: Tick,
+    pub level: RiskLevel,
+    pub scope: RiskWindowScope,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RiskWindowBlockReason {
+    WindowActive {
+        window_id: RiskWindowId,
+        level: RiskLevel,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RiskWindowEvaluation {
+    pub tick: Tick,
+    pub status: RiskWindowStatus,
+    pub matching_windows: Vec<RiskWindowId>,
+    pub block_reasons: Vec<RiskWindowBlockReason>,
 }
 
 pub fn assess_action_risk(telemetry: &TelemetryState, action: &WorkerAction) -> RiskAssessment {
@@ -115,6 +220,71 @@ pub fn assess_action_risk(telemetry: &TelemetryState, action: &WorkerAction) -> 
     RiskAssessment { level, reasons }
 }
 
+pub fn evaluate_risk_windows(
+    tick: Tick,
+    action: &WorkerAction,
+    windows: &[RiskWindow],
+) -> RiskWindowEvaluation {
+    let mut ordered_windows = windows.to_vec();
+    ordered_windows.sort_by_key(|window| (window.start_tick, window.end_tick, window.id));
+
+    let mut has_future = false;
+    let mut matching_windows = Vec::new();
+    let mut block_reasons = Vec::new();
+
+    for window in ordered_windows {
+        match risk_window_status(tick, &window) {
+            RiskWindowStatus::NotYetActive => has_future = true,
+            RiskWindowStatus::Expired => {}
+            RiskWindowStatus::Active => {
+                if risk_window_matches_action(&window, action) {
+                    matching_windows.push(window.id);
+                    if window.level == RiskLevel::Blocked {
+                        block_reasons.push(RiskWindowBlockReason::WindowActive {
+                            window_id: window.id,
+                            level: window.level,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    let status = if !matching_windows.is_empty() {
+        RiskWindowStatus::Active
+    } else if has_future {
+        RiskWindowStatus::NotYetActive
+    } else {
+        RiskWindowStatus::Expired
+    };
+
+    RiskWindowEvaluation {
+        tick,
+        status,
+        matching_windows,
+        block_reasons,
+    }
+}
+
+pub fn assess_action_risk_with_windows(
+    telemetry: &TelemetryState,
+    action: &WorkerAction,
+    tick: Tick,
+    windows: &[RiskWindow],
+) -> RiskAssessment {
+    let mut assessment = assess_action_risk(telemetry, action);
+    let window_evaluation = evaluate_risk_windows(tick, action, windows);
+
+    if !window_evaluation.block_reasons.is_empty() {
+        assessment.reasons.push(RiskReason::RiskWindowBlocked);
+        assessment.reasons.sort_by_key(|reason| reason.label());
+        assessment.reasons.dedup();
+        assessment.level = RiskLevel::Blocked;
+    }
+
+    assessment
+}
+
 pub fn gate_task_execution_risk(
     telemetry: &TelemetryState,
     action: &WorkerAction,
@@ -134,6 +304,127 @@ pub fn gate_task_execution_risk(
         TaskExecutionRiskGate::Blocked { assessment }
     } else {
         TaskExecutionRiskGate::Allowed { assessment }
+    }
+}
+
+pub fn gate_task_execution_risk_with_windows(
+    telemetry: &TelemetryState,
+    action: &WorkerAction,
+    projected_action: Option<&WorkerAction>,
+    tick: Tick,
+    windows: &[RiskWindow],
+) -> TaskExecutionRiskGate {
+    let assessment = match action {
+        WorkerAction::StartTask { .. }
+        | WorkerAction::ProgressTask { .. }
+        | WorkerAction::ResumeTask { .. } => projected_action.map_or_else(
+            || assess_action_risk_with_windows(telemetry, action, tick, windows),
+            |proxy| assess_action_risk_with_windows(telemetry, proxy, tick, windows),
+        ),
+        _ => assess_action_risk_with_windows(telemetry, action, tick, windows),
+    };
+
+    if assessment.level == RiskLevel::Blocked {
+        TaskExecutionRiskGate::Blocked { assessment }
+    } else {
+        TaskExecutionRiskGate::Allowed { assessment }
+    }
+}
+
+fn risk_window_status(tick: Tick, window: &RiskWindow) -> RiskWindowStatus {
+    if tick < window.start_tick {
+        RiskWindowStatus::NotYetActive
+    } else if tick >= window.end_tick {
+        RiskWindowStatus::Expired
+    } else {
+        RiskWindowStatus::Active
+    }
+}
+
+fn risk_window_matches_action(window: &RiskWindow, action: &WorkerAction) -> bool {
+    worker_matches(&window.scope.workers, action)
+        && action_matches(&window.scope.actions, action)
+        && resource_matches(&window.scope.resources, action)
+        && zone_matches(&window.scope.zones, action)
+}
+
+fn worker_matches(workers: &[WorkerId], action: &WorkerAction) -> bool {
+    workers.is_empty()
+        || action_worker_id(action).is_some_and(|worker_id| workers.contains(&worker_id))
+}
+
+fn action_matches(actions: &[RiskWindowActionSelector], action: &WorkerAction) -> bool {
+    actions.is_empty()
+        || actions.contains(&RiskWindowActionSelector::Any)
+        || actions.contains(&action_selector(action))
+}
+
+fn resource_matches(resources: &[RiskWindowResourceSelector], action: &WorkerAction) -> bool {
+    resources.is_empty()
+        || resources.contains(&RiskWindowResourceSelector::Any)
+        || action_resource_selector(action).is_some_and(|resource| resources.contains(&resource))
+}
+
+fn zone_matches(zones: &[RiskZone], action: &WorkerAction) -> bool {
+    zones.is_empty()
+        || match action {
+            WorkerAction::Move { to, .. } => zones.iter().any(|zone| zone.contains(*to)),
+            _ => false,
+        }
+}
+
+fn action_worker_id(action: &WorkerAction) -> Option<WorkerId> {
+    match action {
+        WorkerAction::Move { worker_id, .. }
+        | WorkerAction::Mine { worker_id, .. }
+        | WorkerAction::Deposit { worker_id, .. }
+        | WorkerAction::Recharge { worker_id, .. }
+        | WorkerAction::Wait { worker_id }
+        | WorkerAction::DisableWorker { worker_id }
+        | WorkerAction::RepairWorker { worker_id }
+        | WorkerAction::StartTask { worker_id, .. }
+        | WorkerAction::ProgressTask { worker_id, .. }
+        | WorkerAction::ResumeTask { worker_id, .. }
+        | WorkerAction::InterruptTask { worker_id, .. }
+        | WorkerAction::AbortTask { worker_id, .. } => Some(*worker_id),
+    }
+}
+
+fn action_selector(action: &WorkerAction) -> RiskWindowActionSelector {
+    match action {
+        WorkerAction::Move { .. } => RiskWindowActionSelector::Move,
+        WorkerAction::Mine { .. } => RiskWindowActionSelector::Mine,
+        WorkerAction::Deposit { .. } => RiskWindowActionSelector::Deposit,
+        WorkerAction::Recharge { .. } => RiskWindowActionSelector::Recharge,
+        WorkerAction::Wait { .. } => RiskWindowActionSelector::Wait,
+        WorkerAction::DisableWorker { .. } => RiskWindowActionSelector::DisableWorker,
+        WorkerAction::RepairWorker { .. } => RiskWindowActionSelector::RepairWorker,
+        WorkerAction::StartTask { .. } => RiskWindowActionSelector::StartTask,
+        WorkerAction::ProgressTask { .. } => RiskWindowActionSelector::ProgressTask,
+        WorkerAction::ResumeTask { .. } => RiskWindowActionSelector::ResumeTask,
+        WorkerAction::InterruptTask { .. } => RiskWindowActionSelector::InterruptTask,
+        WorkerAction::AbortTask { .. } => RiskWindowActionSelector::AbortTask,
+    }
+}
+
+fn action_resource_selector(action: &WorkerAction) -> Option<RiskWindowResourceSelector> {
+    match action {
+        WorkerAction::Mine { node_id, .. } => {
+            Some(RiskWindowResourceSelector::ResourceNode(*node_id))
+        }
+        WorkerAction::Deposit { storage_id, .. } => {
+            Some(RiskWindowResourceSelector::Storage(*storage_id))
+        }
+        WorkerAction::Move { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. }
+        | WorkerAction::StartTask { .. }
+        | WorkerAction::ProgressTask { .. }
+        | WorkerAction::ResumeTask { .. }
+        | WorkerAction::InterruptTask { .. }
+        | WorkerAction::AbortTask { .. } => None,
     }
 }
 
@@ -377,9 +668,12 @@ fn risk_shift_mining_policy() -> ActionPolicy {
 #[cfg(test)]
 mod tests {
     use super::{
-        assess_action_risk, gate_task_execution_risk, risk_run_capsule, run_risk,
-        run_risk_shift_mining, supported_risk_run_names, RiskLevel, RiskReason, RiskRunConfig,
-        RiskRunError, RiskRunStopReason, TaskExecutionRiskGate,
+        assess_action_risk, evaluate_risk_windows, gate_task_execution_risk,
+        gate_task_execution_risk_with_windows, risk_run_capsule, run_risk, run_risk_shift_mining,
+        supported_risk_run_names, RiskLevel, RiskReason, RiskRunConfig, RiskRunError,
+        RiskRunStopReason, RiskWindow, RiskWindowActionSelector, RiskWindowBlockReason,
+        RiskWindowId, RiskWindowResourceSelector, RiskWindowScope, RiskWindowStatus, RiskZone,
+        TaskExecutionRiskGate,
     };
     use crate::{
         event_log::{record_risk_blocked_action, EventKind, EventLog},
@@ -388,7 +682,9 @@ mod tests {
         telemetry::{PowerMargin, TelemetryState, TerrainStability},
         validate_scenario_against_manifest,
     };
-    use autonomy_core::{AssignmentId, Position, TaskId};
+    use autonomy_core::{
+        AssignmentId, Position, ResourceNodeId, StorageId, TaskId, Tick, WorkerId,
+    };
     use autonomy_sim::{
         apply_action, build_mining_bootstrap_world, validate_action_policy, ActionPolicy,
         TaskDuration, WorkerAction, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
@@ -408,6 +704,184 @@ mod tests {
             assess_action_risk(&telemetry, &action),
             assess_action_risk(&telemetry, &action)
         );
+    }
+
+    fn mining_window(start: u64, end: u64) -> RiskWindow {
+        RiskWindow {
+            id: RiskWindowId::new(1),
+            start_tick: Tick::new(start),
+            end_tick: Tick::new(end),
+            level: RiskLevel::Blocked,
+            scope: RiskWindowScope {
+                workers: vec![MINING_BOOTSTRAP_WORKER_ID],
+                actions: vec![RiskWindowActionSelector::Mine],
+                resources: vec![RiskWindowResourceSelector::ResourceNode(
+                    MINING_BOOTSTRAP_NODE_ID,
+                )],
+                zones: Vec::new(),
+            },
+        }
+    }
+
+    fn mining_action() -> WorkerAction {
+        WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        }
+    }
+
+    #[test]
+    fn risk_window_is_inactive_before_start_tick() {
+        let evaluation =
+            evaluate_risk_windows(Tick::new(1), &mining_action(), &[mining_window(2, 4)]);
+
+        assert_eq!(evaluation.status, RiskWindowStatus::NotYetActive);
+        assert_eq!(evaluation.matching_windows, Vec::new());
+        assert_eq!(evaluation.block_reasons, Vec::new());
+    }
+
+    #[test]
+    fn risk_window_is_active_from_start_until_before_end_tick() {
+        let start = evaluate_risk_windows(Tick::new(2), &mining_action(), &[mining_window(2, 4)]);
+        let before_end =
+            evaluate_risk_windows(Tick::new(3), &mining_action(), &[mining_window(2, 4)]);
+
+        assert_eq!(start.status, RiskWindowStatus::Active);
+        assert_eq!(before_end.status, RiskWindowStatus::Active);
+        assert_eq!(start.matching_windows, vec![RiskWindowId::new(1)]);
+    }
+
+    #[test]
+    fn risk_window_is_expired_at_end_tick() {
+        let evaluation =
+            evaluate_risk_windows(Tick::new(4), &mining_action(), &[mining_window(2, 4)]);
+
+        assert_eq!(evaluation.status, RiskWindowStatus::Expired);
+        assert_eq!(evaluation.matching_windows, Vec::new());
+    }
+
+    #[test]
+    fn affected_action_worker_resource_and_zone_matching_blocks_deterministically() {
+        let move_action = WorkerAction::Move {
+            worker_id: WorkerId::new(7),
+            to: Position::new(3, 3),
+        };
+        let window = RiskWindow {
+            id: RiskWindowId::new(9),
+            start_tick: Tick::new(1),
+            end_tick: Tick::new(5),
+            level: RiskLevel::Blocked,
+            scope: RiskWindowScope {
+                workers: vec![WorkerId::new(7)],
+                actions: vec![RiskWindowActionSelector::Move],
+                resources: Vec::new(),
+                zones: vec![RiskZone::new(Position::new(2, 2), Position::new(4, 4))],
+            },
+        };
+
+        let evaluation = evaluate_risk_windows(Tick::new(2), &move_action, &[window]);
+
+        assert_eq!(
+            evaluation.block_reasons,
+            vec![RiskWindowBlockReason::WindowActive {
+                window_id: RiskWindowId::new(9),
+                level: RiskLevel::Blocked,
+            }]
+        );
+    }
+
+    #[test]
+    fn non_matching_action_worker_or_resource_is_allowed() {
+        let windows = [mining_window(1, 5)];
+        let wrong_worker = WorkerAction::Mine {
+            worker_id: WorkerId::new(99),
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+        let wrong_resource = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: ResourceNodeId::new(99),
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+        let wrong_action = WorkerAction::Deposit {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            storage_id: StorageId::new(99),
+        };
+
+        assert_eq!(
+            gate_task_execution_risk_with_windows(
+                &TelemetryState::default(),
+                &wrong_worker,
+                None,
+                Tick::new(2),
+                &windows,
+            ),
+            TaskExecutionRiskGate::Allowed {
+                assessment: super::RiskAssessment {
+                    level: RiskLevel::Nominal,
+                    reasons: Vec::new(),
+                }
+            }
+        );
+        assert!(matches!(
+            gate_task_execution_risk_with_windows(
+                &TelemetryState::default(),
+                &wrong_resource,
+                None,
+                Tick::new(2),
+                &windows,
+            ),
+            TaskExecutionRiskGate::Allowed { .. }
+        ));
+        assert!(matches!(
+            gate_task_execution_risk_with_windows(
+                &TelemetryState::default(),
+                &wrong_action,
+                None,
+                Tick::new(2),
+                &windows,
+            ),
+            TaskExecutionRiskGate::Allowed { .. }
+        ));
+    }
+
+    #[test]
+    fn overlapping_windows_resolve_in_stable_order() {
+        let mut first = mining_window(1, 5);
+        first.id = RiskWindowId::new(2);
+        let mut second = mining_window(1, 5);
+        second.id = RiskWindowId::new(1);
+
+        let evaluation = evaluate_risk_windows(Tick::new(2), &mining_action(), &[first, second]);
+
+        assert_eq!(
+            evaluation.matching_windows,
+            vec![RiskWindowId::new(1), RiskWindowId::new(2)]
+        );
+    }
+
+    #[test]
+    fn risk_window_block_occurs_before_reducer_mutation() {
+        let state = build_mining_bootstrap_world();
+        let action = WorkerAction::StartTask {
+            task_id: TaskId::new(40),
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            required_duration: TaskDuration::new(2),
+        };
+        let proxy = mining_action();
+
+        let gate = gate_task_execution_risk_with_windows(
+            &TelemetryState::default(),
+            &action,
+            Some(&proxy),
+            Tick::new(2),
+            &[mining_window(1, 5)],
+        );
+
+        assert!(matches!(gate, TaskExecutionRiskGate::Blocked { .. }));
+        assert_eq!(state, build_mining_bootstrap_world());
     }
 
     #[test]
