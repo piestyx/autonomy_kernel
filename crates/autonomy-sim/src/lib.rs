@@ -6,6 +6,7 @@ pub mod entity;
 pub mod failure;
 pub mod mission;
 pub mod objective;
+pub mod phase;
 pub mod policy;
 pub mod proposal;
 pub mod recovery;
@@ -37,6 +38,10 @@ pub use mission::{
     MissionResourceSummary, MissionRiskLevel, MissionSafetyPriority, MissionWorkerSummary,
 };
 pub use objective::{Objective, ObjectiveKind};
+pub use phase::{
+    evaluate_mission_phase, MissionPhase, MissionPhaseEvaluation, MissionPhaseExecutionState,
+    MissionPhaseInput, MissionPhaseReason, MissionPhaseRiskState,
+};
 pub use policy::{validate_action_policy, ActionPolicy, PolicyError};
 pub use proposal::{
     accepted_proposal_to_plan, parse_proposal_text, validate_proposal_against_world,
