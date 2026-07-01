@@ -27,7 +27,7 @@ use crate::{
         record_telemetry_updated, EventEnvelope, EventKind, EventLog, ExecutionError,
     },
     multi_asset_run::build_multi_worker_mining_world,
-    risk::{assess_action_risk, RiskAssessment, RiskLevel},
+    risk::{assess_action_risk, gate_task_execution_risk, RiskLevel, TaskExecutionRiskGate},
     run_capsule::build_run_capsule,
     telemetry::{apply_due_telemetry_updates, TelemetryState, TelemetryUpdate, TerrainStability},
     verification::verify_replay,
@@ -812,13 +812,20 @@ fn execute_action_with_risk(
     policy: &ActionPolicy,
     telemetry: &TelemetryState,
 ) -> Result<WorldState, RiskAwareExecutionError> {
-    let assessment = assess_latency_critical_action_risk(telemetry, &action);
-    record_risk_assessed(log, state.tick, action.clone(), assessment.clone());
-
-    if assessment.level == RiskLevel::Blocked {
-        record_risk_blocked_action(log, state.tick, action, assessment);
-        return Err(RiskAwareExecutionError::Blocked);
-    }
+    let gate = gate_task_execution_risk(
+        telemetry,
+        &action,
+        latency_critical_task_proxy_action(&action).as_ref(),
+    );
+    let assessment = match gate {
+        TaskExecutionRiskGate::Allowed { assessment } => assessment,
+        TaskExecutionRiskGate::Blocked { assessment } => {
+            record_risk_assessed(log, state.tick, action.clone(), assessment.clone());
+            record_risk_blocked_action(log, state.tick, action, assessment);
+            return Err(RiskAwareExecutionError::Blocked);
+        }
+    };
+    record_risk_assessed(log, state.tick, action.clone(), assessment);
 
     record_action_with_policy(state, log, action, assignment_id, policy).map_err(
         |error| match error {
@@ -826,38 +833,6 @@ fn execute_action_with_risk(
             ExecutionError::Sim(_) => RiskAwareExecutionError::Reducer,
         },
     )
-}
-
-fn assess_latency_critical_action_risk(
-    telemetry: &TelemetryState,
-    action: &WorkerAction,
-) -> RiskAssessment {
-    match action {
-        WorkerAction::StartTask {
-            assignment_id,
-            worker_id,
-            ..
-        }
-        | WorkerAction::ProgressTask {
-            assignment_id,
-            worker_id,
-        } => latency_critical_task_for_assignment(*assignment_id)
-            .map(|task| task_risk_proxy_action(*worker_id, &task))
-            .map_or_else(
-                || assess_action_risk(telemetry, action),
-                |proxy_action| assess_action_risk(telemetry, &proxy_action),
-            ),
-        WorkerAction::InterruptTask { .. }
-        | WorkerAction::AbortTask { .. }
-        | WorkerAction::Wait { .. }
-        | WorkerAction::DisableWorker { .. }
-        | WorkerAction::RepairWorker { .. }
-        | WorkerAction::Deposit { .. }
-        | WorkerAction::Recharge { .. } => assess_action_risk(telemetry, action),
-        WorkerAction::Move { .. } | WorkerAction::Mine { .. } => {
-            assess_action_risk(telemetry, action)
-        }
-    }
 }
 
 fn task_risk_proxy_action(worker_id: WorkerId, task: &Task) -> WorkerAction {
@@ -873,6 +848,30 @@ fn task_risk_proxy_action(worker_id: WorkerId, task: &Task) -> WorkerAction {
             worker_id,
             storage_id,
         },
+    }
+}
+
+fn latency_critical_task_proxy_action(action: &WorkerAction) -> Option<WorkerAction> {
+    match action {
+        WorkerAction::StartTask {
+            assignment_id,
+            worker_id,
+            ..
+        }
+        | WorkerAction::ProgressTask {
+            assignment_id,
+            worker_id,
+        } => latency_critical_task_for_assignment(*assignment_id)
+            .map(|task| task_risk_proxy_action(*worker_id, &task)),
+        WorkerAction::Move { .. }
+        | WorkerAction::Mine { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. }
+        | WorkerAction::InterruptTask { .. }
+        | WorkerAction::AbortTask { .. } => None,
     }
 }
 
@@ -1602,5 +1601,13 @@ mod tests {
         assert_eq!(result.outcome, ComparativeOutcome::AutonomyAvoidedRisk);
         assert!(!result.manual.objective_satisfied);
         assert!(result.autonomy.objective_satisfied);
+    }
+
+    #[test]
+    fn latency_critical_mission_branch_fingerprints_remain_stable() {
+        let result = run_latency_critical_mission(10, 3);
+
+        assert_eq!(result.manual.capsule_fingerprint, "fp:3b120b03ec54f7c9");
+        assert_eq!(result.autonomy.capsule_fingerprint, "fp:a8b72a2c8847ca6a");
     }
 }

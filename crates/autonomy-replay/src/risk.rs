@@ -30,6 +30,12 @@ pub struct RiskAssessment {
     pub reasons: Vec<RiskReason>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TaskExecutionRiskGate {
+    Allowed { assessment: RiskAssessment },
+    Blocked { assessment: RiskAssessment },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RiskLevel {
     Nominal,
@@ -107,6 +113,27 @@ pub fn assess_action_risk(telemetry: &TelemetryState, action: &WorkerAction) -> 
     };
 
     RiskAssessment { level, reasons }
+}
+
+pub fn gate_task_execution_risk(
+    telemetry: &TelemetryState,
+    action: &WorkerAction,
+    projected_action: Option<&WorkerAction>,
+) -> TaskExecutionRiskGate {
+    let assessment = match action {
+        WorkerAction::StartTask { .. } | WorkerAction::ProgressTask { .. } => projected_action
+            .map_or_else(
+                || assess_action_risk(telemetry, action),
+                |proxy| assess_action_risk(telemetry, proxy),
+            ),
+        _ => assess_action_risk(telemetry, action),
+    };
+
+    if assessment.level == RiskLevel::Blocked {
+        TaskExecutionRiskGate::Blocked { assessment }
+    } else {
+        TaskExecutionRiskGate::Allowed { assessment }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -349,9 +376,9 @@ fn risk_shift_mining_policy() -> ActionPolicy {
 #[cfg(test)]
 mod tests {
     use super::{
-        assess_action_risk, risk_run_capsule, run_risk, run_risk_shift_mining,
-        supported_risk_run_names, RiskLevel, RiskReason, RiskRunConfig, RiskRunError,
-        RiskRunStopReason,
+        assess_action_risk, gate_task_execution_risk, risk_run_capsule, run_risk,
+        run_risk_shift_mining, supported_risk_run_names, RiskLevel, RiskReason, RiskRunConfig,
+        RiskRunError, RiskRunStopReason, TaskExecutionRiskGate,
     };
     use crate::{
         event_log::{record_risk_blocked_action, EventKind, EventLog},
@@ -362,9 +389,9 @@ mod tests {
     };
     use autonomy_core::{AssignmentId, Position, TaskId};
     use autonomy_sim::{
-        apply_action, build_mining_bootstrap_world, TaskDuration, WorkerAction,
-        MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
-        MINING_BOOTSTRAP_WORKER_ID,
+        apply_action, build_mining_bootstrap_world, validate_action_policy, ActionPolicy,
+        TaskDuration, WorkerAction, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_WORKER_ID,
     };
 
     #[test]
@@ -463,6 +490,174 @@ mod tests {
             log.events().last().expect("risk block event").kind,
             EventKind::RiskBlockedAction { .. }
         ));
+    }
+
+    #[test]
+    fn start_task_is_allowed_when_risk_is_safe() {
+        let telemetry = TelemetryState::default();
+        let action = WorkerAction::StartTask {
+            task_id: TaskId::new(40),
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            required_duration: TaskDuration::new(2),
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        assert!(matches!(
+            gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
+            TaskExecutionRiskGate::Allowed { .. }
+        ));
+    }
+
+    #[test]
+    fn progress_task_is_allowed_when_risk_is_safe() {
+        let telemetry = TelemetryState::default();
+        let action = WorkerAction::ProgressTask {
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        assert!(matches!(
+            gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
+            TaskExecutionRiskGate::Allowed { .. }
+        ));
+    }
+
+    #[test]
+    fn start_task_is_blocked_when_risk_is_unsafe() {
+        let telemetry = TelemetryState {
+            terrain_stability: TerrainStability::Unsafe,
+            power_margin: PowerMargin::Nominal,
+        };
+        let action = WorkerAction::StartTask {
+            task_id: TaskId::new(40),
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            required_duration: TaskDuration::new(2),
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        assert!(matches!(
+            gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
+            TaskExecutionRiskGate::Blocked { .. }
+        ));
+    }
+
+    #[test]
+    fn progress_task_is_blocked_when_risk_is_unsafe() {
+        let telemetry = TelemetryState {
+            terrain_stability: TerrainStability::Unsafe,
+            power_margin: PowerMargin::Nominal,
+        };
+        let action = WorkerAction::ProgressTask {
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        assert!(matches!(
+            gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
+            TaskExecutionRiskGate::Blocked { .. }
+        ));
+    }
+
+    #[test]
+    fn task_execution_risk_block_occurs_before_reducer_mutation() {
+        let state = build_mining_bootstrap_world();
+        let telemetry = TelemetryState {
+            terrain_stability: TerrainStability::Unsafe,
+            power_margin: PowerMargin::Nominal,
+        };
+        let action = WorkerAction::StartTask {
+            task_id: TaskId::new(40),
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            required_duration: TaskDuration::new(2),
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        let gate = gate_task_execution_risk(&telemetry, &action, Some(&proxy));
+
+        assert!(matches!(gate, TaskExecutionRiskGate::Blocked { .. }));
+        assert_eq!(state, build_mining_bootstrap_world());
+    }
+
+    #[test]
+    fn task_execution_risk_block_remains_distinct_from_policy_rejection() {
+        let telemetry = TelemetryState {
+            terrain_stability: TerrainStability::Unsafe,
+            power_margin: PowerMargin::Nominal,
+        };
+        let action = WorkerAction::StartTask {
+            task_id: TaskId::new(40),
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            required_duration: TaskDuration::new(2),
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        assert!(matches!(
+            gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
+            TaskExecutionRiskGate::Blocked { .. }
+        ));
+        assert_eq!(
+            validate_action_policy(
+                &build_mining_bootstrap_world(),
+                &action,
+                &ActionPolicy {
+                    min_battery_reserve: None,
+                    allow_disable_worker: false,
+                    allow_repair_worker: false,
+                    max_mine_quantity: None,
+                }
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn task_execution_risk_block_remains_distinct_from_reducer_invalidity() {
+        let safe_telemetry = TelemetryState::default();
+        let invalid_action = WorkerAction::ProgressTask {
+            assignment_id: AssignmentId::new(999),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+
+        assert!(matches!(
+            gate_task_execution_risk(&safe_telemetry, &invalid_action, Some(&proxy)),
+            TaskExecutionRiskGate::Allowed { .. }
+        ));
+        assert!(apply_action(&build_mining_bootstrap_world(), &invalid_action).is_err());
     }
 
     #[test]

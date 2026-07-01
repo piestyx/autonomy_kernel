@@ -77,9 +77,10 @@ pub use operator_report::{
 };
 pub use replay::{replay_events, ReplayError};
 pub use risk::{
-    assess_action_risk, risk_run_capsule, run_risk, run_risk_shift_mining,
-    supported_risk_run_names, RiskAssessment, RiskLevel, RiskReason, RiskRunConfig, RiskRunError,
-    RiskRunResult, RiskRunStatus, RiskRunStopReason,
+    assess_action_risk, gate_task_execution_risk, risk_run_capsule, run_risk,
+    run_risk_shift_mining, supported_risk_run_names, RiskAssessment, RiskLevel, RiskReason,
+    RiskRunConfig, RiskRunError, RiskRunResult, RiskRunStatus, RiskRunStopReason,
+    TaskExecutionRiskGate,
 };
 pub use run_capsule::{
     build_run_capsule, export_event_stream_lines, export_event_summary_lines,
