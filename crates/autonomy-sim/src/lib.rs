@@ -8,6 +8,7 @@ pub mod mission;
 pub mod objective;
 pub mod policy;
 pub mod proposal;
+pub mod recovery;
 pub mod reducer;
 pub mod replanning;
 pub mod scenario;
@@ -41,6 +42,11 @@ pub use proposal::{
     accepted_proposal_to_plan, parse_proposal_text, validate_proposal_against_world,
     ParsedProposal, ProposalError, ProposalPlan, ProposalPlanIds, ProposalRejection, ProposalText,
     ProposalValidationError, ProposedObjective,
+};
+pub use recovery::{
+    evaluate_task_recovery, task_recovery_decision_to_action, ReplacementRequirement,
+    ResumeEligibility, TaskRecoveryDecision, TaskRecoveryDecisionType, TaskRecoveryMode,
+    TaskRecoveryReason, TaskRecoveryRiskState,
 };
 pub use reducer::apply_action;
 pub use replanning::{

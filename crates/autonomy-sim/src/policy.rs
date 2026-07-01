@@ -164,6 +164,7 @@ fn battery_cost(action: &WorkerAction) -> Option<(WorkerId, Quantity)> {
         | WorkerAction::RepairWorker { .. }
         | WorkerAction::StartTask { .. }
         | WorkerAction::ProgressTask { .. }
+        | WorkerAction::ResumeTask { .. }
         | WorkerAction::InterruptTask { .. }
         | WorkerAction::AbortTask { .. } => None,
     }

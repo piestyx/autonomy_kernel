@@ -861,6 +861,10 @@ fn latency_critical_task_proxy_action(action: &WorkerAction) -> Option<WorkerAct
         | WorkerAction::ProgressTask {
             assignment_id,
             worker_id,
+        }
+        | WorkerAction::ResumeTask {
+            assignment_id,
+            worker_id,
         } => latency_critical_task_for_assignment(*assignment_id)
             .map(|task| task_risk_proxy_action(*worker_id, &task)),
         WorkerAction::Move { .. }
@@ -1082,6 +1086,7 @@ fn latency_critical_assignment_id_for_action(action: &WorkerAction) -> Option<As
     match action {
         WorkerAction::StartTask { assignment_id, .. }
         | WorkerAction::ProgressTask { assignment_id, .. }
+        | WorkerAction::ResumeTask { assignment_id, .. }
         | WorkerAction::InterruptTask { assignment_id, .. }
         | WorkerAction::AbortTask { assignment_id, .. } => Some(*assignment_id),
         WorkerAction::Move { .. }

@@ -121,11 +121,12 @@ pub fn gate_task_execution_risk(
     projected_action: Option<&WorkerAction>,
 ) -> TaskExecutionRiskGate {
     let assessment = match action {
-        WorkerAction::StartTask { .. } | WorkerAction::ProgressTask { .. } => projected_action
-            .map_or_else(
-                || assess_action_risk(telemetry, action),
-                |proxy| assess_action_risk(telemetry, proxy),
-            ),
+        WorkerAction::StartTask { .. }
+        | WorkerAction::ProgressTask { .. }
+        | WorkerAction::ResumeTask { .. } => projected_action.map_or_else(
+            || assess_action_risk(telemetry, action),
+            |proxy| assess_action_risk(telemetry, proxy),
+        ),
         _ => assess_action_risk(telemetry, action),
     };
 
@@ -576,6 +577,34 @@ mod tests {
             gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
             TaskExecutionRiskGate::Blocked { .. }
         ));
+    }
+
+    #[test]
+    fn resume_task_is_blocked_before_reducer_mutation_and_distinct_from_policy() {
+        let telemetry = TelemetryState {
+            terrain_stability: TerrainStability::Unsafe,
+            power_margin: PowerMargin::Nominal,
+        };
+        let action = WorkerAction::ResumeTask {
+            assignment_id: AssignmentId::new(50),
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+        };
+        let proxy = WorkerAction::Mine {
+            worker_id: MINING_BOOTSTRAP_WORKER_ID,
+            node_id: MINING_BOOTSTRAP_NODE_ID,
+            quantity: MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        };
+        let state = build_mining_bootstrap_world();
+
+        assert!(matches!(
+            gate_task_execution_risk(&telemetry, &action, Some(&proxy)),
+            TaskExecutionRiskGate::Blocked { .. }
+        ));
+        assert_eq!(
+            validate_action_policy(&state, &action, &ActionPolicy::default()),
+            Ok(())
+        );
+        assert_eq!(state, build_mining_bootstrap_world());
     }
 
     #[test]

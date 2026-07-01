@@ -833,6 +833,14 @@ fn action_label(action: &WorkerAction) -> String {
             assignment_id.value(),
             worker_id.value()
         ),
+        WorkerAction::ResumeTask {
+            assignment_id,
+            worker_id,
+        } => format!(
+            "ResumeTask|assignment={}|worker={}",
+            assignment_id.value(),
+            worker_id.value()
+        ),
         WorkerAction::InterruptTask {
             assignment_id,
             worker_id,

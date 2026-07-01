@@ -41,6 +41,10 @@ pub fn apply_action(state: &WorldState, action: &WorkerAction) -> Result<WorldSt
             assignment_id,
             worker_id,
         } => apply_progress_task(state, *assignment_id, *worker_id),
+        WorkerAction::ResumeTask {
+            assignment_id,
+            worker_id,
+        } => apply_resume_task(state, *assignment_id, *worker_id),
         WorkerAction::InterruptTask {
             assignment_id,
             worker_id,
@@ -335,6 +339,32 @@ fn apply_progress_task(
     if execution.progressed_ticks >= execution.required_duration {
         execution.status = TaskExecutionStatus::Completed;
     }
+    advance_tick(&mut next)?;
+    Ok(next)
+}
+
+fn apply_resume_task(
+    state: &WorldState,
+    assignment_id: AssignmentId,
+    worker_id: WorkerId,
+) -> Result<WorldState, SimError> {
+    let worker = worker(state, worker_id)?;
+    ensure_active(worker)?;
+    let execution = task_execution(state, assignment_id)?;
+    ensure_matching_worker(execution, worker_id)?;
+
+    if execution.status != TaskExecutionStatus::Interrupted {
+        return Err(SimError::InvalidAction(
+            "only interrupted task executions can be resumed",
+        ));
+    }
+
+    let mut next = state.clone();
+    let execution = next
+        .task_executions
+        .get_mut(&assignment_id)
+        .expect("task execution was validated before state clone");
+    execution.status = TaskExecutionStatus::InProgress;
     advance_tick(&mut next)?;
     Ok(next)
 }

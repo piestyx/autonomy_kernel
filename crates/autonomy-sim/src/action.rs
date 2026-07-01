@@ -42,6 +42,10 @@ pub enum WorkerAction {
         assignment_id: AssignmentId,
         worker_id: WorkerId,
     },
+    ResumeTask {
+        assignment_id: AssignmentId,
+        worker_id: WorkerId,
+    },
     InterruptTask {
         assignment_id: AssignmentId,
         worker_id: WorkerId,
