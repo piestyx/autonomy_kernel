@@ -10,13 +10,13 @@ use autonomy_sim::{
     evaluate_mission_goal, evaluate_task_recovery, objective_satisfied, replan_for_risk_shift,
     schedule_next_action, task_recovery_decision_to_action, ActionPolicy, AllocationCandidateTask,
     AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
-    ControllerRiskState, Decision, DecisionKind, MissionContinuationCondition,
-    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus, MissionRiskLevel,
-    MissionSafetyPriority, Objective, ObjectiveKind, ResourceKind, RiskReplanningInput,
-    ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus, TaskKind, TaskRecoveryMode,
-    TaskRecoveryRiskState, WorkerAction, WorkerRole, WorkerStatus, WorldState,
-    MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID,
-    MINING_BOOTSTRAP_WORKER_ID,
+    CapabilityRequirement, ControllerRiskState, Decision, DecisionKind,
+    MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
+    MissionGoalStatus, MissionRiskLevel, MissionSafetyPriority, Objective, ObjectiveKind,
+    ResourceKind, RiskReplanningInput, ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus,
+    TaskKind, TaskRecoveryMode, TaskRecoveryRiskState, WorkerAction, WorkerCapability, WorkerRole,
+    WorkerStatus, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
+    MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
 };
 
 use crate::{
@@ -1468,6 +1468,7 @@ fn latency_critical_workers(state: &WorldState) -> Vec<AllocationWorker> {
             } else {
                 AllocationWorkerStatus::Blocked
             },
+            capabilities: worker_capabilities(worker.role),
         })
         .collect()
 }
@@ -1483,6 +1484,7 @@ fn latency_critical_candidates(state: &WorldState) -> Vec<AllocationCandidateTas
             assignment_id: LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
             task: latency_critical_task_one(),
             required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             priority: AllocationTaskPriority::Primary,
             blocked: state
                 .task_executions
@@ -1493,6 +1495,7 @@ fn latency_critical_candidates(state: &WorldState) -> Vec<AllocationCandidateTas
             assignment_id: LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
             task: latency_critical_task_two(),
             required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             priority: AllocationTaskPriority::Secondary,
             blocked: task_one_in_progress
                 || state
@@ -1508,6 +1511,13 @@ fn controller_risk_from_telemetry(telemetry: &TelemetryState) -> ControllerRiskS
         TerrainStability::Stable => ControllerRiskState::Nominal,
         TerrainStability::Degraded => ControllerRiskState::Caution,
         TerrainStability::Unsafe => ControllerRiskState::Unsafe,
+    }
+}
+
+fn worker_capabilities(role: WorkerRole) -> Vec<WorkerCapability> {
+    match role {
+        WorkerRole::Miner => vec![WorkerCapability::Mine, WorkerCapability::Inspect],
+        WorkerRole::Hauler => vec![WorkerCapability::Transport, WorkerCapability::Inspect],
     }
 }
 
@@ -1802,6 +1812,7 @@ fn multi_risk_workers(state: &WorldState) -> Vec<AllocationWorker> {
             } else {
                 AllocationWorkerStatus::Available
             },
+            capabilities: worker_capabilities(worker.role),
         })
         .collect()
 }
@@ -1822,6 +1833,7 @@ fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
             assignment_id: MULTI_RISK_ASSIGNMENT_ONE_ID,
             task: multi_risk_task_one(),
             required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             priority: AllocationTaskPriority::Primary,
             blocked: state
                 .task_executions
@@ -1832,6 +1844,7 @@ fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
             assignment_id: MULTI_RISK_ASSIGNMENT_TWO_ID,
             task: multi_risk_task_two(),
             required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             priority: AllocationTaskPriority::Secondary,
             blocked: assignment_one_active
                 || state
@@ -1843,6 +1856,7 @@ fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
             assignment_id: MULTI_RISK_ASSIGNMENT_THREE_ID,
             task: multi_risk_task_three(),
             required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             priority: AllocationTaskPriority::Secondary,
             blocked: !worker_two_carrying
                 || state

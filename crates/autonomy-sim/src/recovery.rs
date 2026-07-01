@@ -3,8 +3,9 @@ use std::collections::BTreeSet;
 use autonomy_core::{AssignmentId, TaskId, WorkerId};
 
 use crate::{
-    AllocationResult, MissionEvaluation, MissionGoalStatus, ResourceAllocation, TaskDuration,
-    TaskExecution, TaskExecutionStatus, WorkerAction, WorkerStatus, WorldState,
+    evaluate_capability_compatibility, AllocationResult, CapabilityCompatibility,
+    MissionEvaluation, MissionGoalStatus, ResourceAllocation, TaskDuration, TaskExecution,
+    TaskExecutionStatus, WorkerAction, WorkerStatus, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -273,6 +274,13 @@ fn replacement_allocation(
                     state.workers.get(&candidate.assignment.worker_id),
                     Some(worker) if worker.status == WorkerStatus::Active
                 )
+                && matches!(
+                    evaluate_capability_compatibility(
+                        &candidate.worker_capabilities,
+                        &candidate.task_requirements
+                    ),
+                    CapabilityCompatibility::Compatible(_)
+                )
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -336,9 +344,10 @@ mod tests {
         apply_action,
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
         evaluate_mission_goal, AllocationAsset, AllocationResult, Assignment,
-        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
-        MissionRiskLevel, MissionSafetyPriority, ResourceAllocation, Task, TaskDuration,
-        TaskExecution, TaskExecutionStatus, TaskKind, WorldState,
+        CapabilityRequirement, MissionContinuationCondition, MissionExecutionDisposition,
+        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, ResourceAllocation,
+        Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, WorkerCapability,
+        WorldState,
     };
 
     use super::{
@@ -457,6 +466,8 @@ mod tests {
                 },
             },
             asset: AllocationAsset::ResourceNode(node_id(1)),
+            worker_capabilities: vec![WorkerCapability::Mine],
+            task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
         }
     }
 
@@ -626,6 +637,39 @@ mod tests {
                 assert_eq!(replacement.assignment.worker_id, worker_id(2));
             }
             other => panic!("expected replacement, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn replacement_recovery_respects_capability_requirements() {
+        let mut state = base_world();
+        state.workers.get_mut(&worker_id(1)).unwrap().status = WorkerStatus::Disabled;
+        state
+            .task_executions
+            .insert(assignment_id(10), interrupted_execution());
+
+        let mut incompatible = allocation(11, 2);
+        incompatible.worker_capabilities = vec![WorkerCapability::Transport];
+        let compatible = allocation(12, 3);
+
+        let decision = evaluate_task_recovery(
+            &state,
+            &mission_eval(&state, MissionRiskLevel::Nominal),
+            TaskRecoveryRiskState::Safe,
+            &AllocationResult {
+                allocations: vec![incompatible, compatible],
+                skipped: Vec::new(),
+            },
+            assignment_id(10),
+            TaskRecoveryMode::PreserveProgress,
+        );
+
+        match decision.decision {
+            TaskRecoveryDecisionType::StartReplacementWork { replacement, .. } => {
+                assert_eq!(replacement.assignment.id, assignment_id(12));
+                assert_eq!(replacement.assignment.worker_id, worker_id(3));
+            }
+            other => panic!("expected compatible replacement, got {other:?}"),
         }
     }
 

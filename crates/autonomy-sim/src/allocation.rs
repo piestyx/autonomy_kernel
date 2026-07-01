@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use autonomy_core::{AssignmentId, ResourceNodeId, StorageId, TaskId, WorkerId};
 
 use crate::{
-    Assignment, MissionEvaluation, MissionGoalStatus, Task, TaskExecutionStatus, TaskKind,
+    evaluate_capability_compatibility, Assignment, CapabilityCompatibility, CapabilityRequirement,
+    MissionEvaluation, MissionGoalStatus, Task, TaskExecutionStatus, TaskKind, WorkerCapability,
     WorkerRole, WorkerStatus, WorldState,
 };
 
@@ -19,6 +20,7 @@ pub struct AllocationWorker {
     pub worker_id: WorkerId,
     pub role: WorkerRole,
     pub status: AllocationWorkerStatus,
+    pub capabilities: Vec<WorkerCapability>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,6 +40,7 @@ pub struct AllocationCandidateTask {
     pub assignment_id: AssignmentId,
     pub task: Task,
     pub required_worker_role: WorkerRole,
+    pub requirements: Vec<CapabilityRequirement>,
     pub priority: AllocationTaskPriority,
     pub blocked: bool,
     pub unsafe_to_allocate: bool,
@@ -48,6 +51,8 @@ pub struct ResourceAllocation {
     pub assignment: Assignment,
     pub task: Task,
     pub asset: AllocationAsset,
+    pub worker_capabilities: Vec<WorkerCapability>,
+    pub task_requirements: Vec<CapabilityRequirement>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +63,7 @@ pub enum AllocationSkipReason {
     TaskBlocked,
     TaskUnsafe,
     AssetUnavailable,
+    IncompatibleCapability,
     NoEligibleWorker,
 }
 
@@ -119,17 +125,35 @@ pub fn allocate_resources(
                 continue;
             }
 
-            let Some(worker) = ordered_workers.iter().find(|worker| {
-                worker.role == candidate.required_worker_role
-                    && worker.status == AllocationWorkerStatus::Available
-                    && !allocated_workers.contains(&worker.worker_id)
-                    && !busy_workers.contains(&worker.worker_id)
-                    && matches!(
-                        state.workers.get(&worker.worker_id),
-                        Some(world_worker) if world_worker.status == WorkerStatus::Active
-                    )
+            let structurally_eligible_workers = ordered_workers
+                .iter()
+                .filter(|worker| {
+                    worker.role == candidate.required_worker_role
+                        && worker.status == AllocationWorkerStatus::Available
+                        && !allocated_workers.contains(&worker.worker_id)
+                        && !busy_workers.contains(&worker.worker_id)
+                        && matches!(
+                            state.workers.get(&worker.worker_id),
+                            Some(world_worker) if world_worker.status == WorkerStatus::Active
+                        )
+                })
+                .collect::<Vec<_>>();
+
+            let Some(worker) = structurally_eligible_workers.iter().find(|worker| {
+                matches!(
+                    evaluate_capability_compatibility(
+                        &worker.capabilities,
+                        &candidate.requirements
+                    ),
+                    CapabilityCompatibility::Compatible(_)
+                )
             }) else {
-                skipped.push(candidate.skip(AllocationSkipReason::NoEligibleWorker));
+                let reason = if structurally_eligible_workers.is_empty() {
+                    AllocationSkipReason::NoEligibleWorker
+                } else {
+                    AllocationSkipReason::IncompatibleCapability
+                };
+                skipped.push(candidate.skip(reason));
                 continue;
             };
 
@@ -142,6 +166,8 @@ pub fn allocate_resources(
                 },
                 task: candidate.task.clone(),
                 asset: candidate.asset(),
+                worker_capabilities: worker.capabilities.clone(),
+                task_requirements: candidate.requirements.clone(),
             });
         }
 
@@ -221,9 +247,10 @@ mod tests {
 
     use crate::{
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
-        evaluate_mission_goal, MissionContinuationCondition, MissionExecutionDisposition,
-        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, Task, TaskDuration,
-        TaskExecution, TaskExecutionStatus, TaskKind, WorldState,
+        evaluate_mission_goal, CapabilityRequirement, MissionContinuationCondition,
+        MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionRiskLevel,
+        MissionSafetyPriority, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
+        WorkerCapability, WorldState,
     };
 
     use super::{
@@ -345,16 +372,19 @@ mod tests {
                 worker_id: worker_id(2),
                 role: WorkerRole::Miner,
                 status: AllocationWorkerStatus::Available,
+                capabilities: vec![WorkerCapability::Mine],
             },
             AllocationWorker {
                 worker_id: worker_id(1),
                 role: WorkerRole::Miner,
                 status: AllocationWorkerStatus::Available,
+                capabilities: vec![WorkerCapability::Mine],
             },
             AllocationWorker {
                 worker_id: worker_id(3),
                 role: WorkerRole::Hauler,
                 status: AllocationWorkerStatus::Available,
+                capabilities: vec![WorkerCapability::Transport],
             },
         ]
     }
@@ -378,6 +408,7 @@ mod tests {
                 },
             },
             required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             priority,
             blocked: false,
             unsafe_to_allocate: false,
@@ -430,16 +461,19 @@ mod tests {
                     worker_id: worker_id(1),
                     role: WorkerRole::Miner,
                     status: AllocationWorkerStatus::Available,
+                    capabilities: vec![WorkerCapability::Mine],
                 },
                 AllocationWorker {
                     worker_id: worker_id(2),
                     role: WorkerRole::Miner,
                     status: AllocationWorkerStatus::Unsafe,
+                    capabilities: vec![WorkerCapability::Mine],
                 },
                 AllocationWorker {
                     worker_id: worker_id(3),
                     role: WorkerRole::Hauler,
                     status: AllocationWorkerStatus::Blocked,
+                    capabilities: vec![WorkerCapability::Transport],
                 },
             ],
             &[mine_candidate(10, 10, 1, AllocationTaskPriority::Primary)],
@@ -449,6 +483,91 @@ mod tests {
         assert_eq!(
             result.skipped[0].reason,
             AllocationSkipReason::NoEligibleWorker
+        );
+    }
+
+    #[test]
+    fn incompatible_worker_is_excluded_with_deterministic_reason() {
+        let state = base_world();
+        let result = allocate_resources(
+            &state,
+            &mission_eval(&state),
+            &[AllocationWorker {
+                worker_id: worker_id(1),
+                role: WorkerRole::Miner,
+                status: AllocationWorkerStatus::Available,
+                capabilities: vec![WorkerCapability::Transport],
+            }],
+            &[mine_candidate(10, 10, 1, AllocationTaskPriority::Primary)],
+        );
+
+        assert_eq!(result.allocations, Vec::new());
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(
+            result.skipped[0].reason,
+            AllocationSkipReason::IncompatibleCapability
+        );
+    }
+
+    #[test]
+    fn allocation_respects_capability_requirements() {
+        let state = base_world();
+        let result = allocate_resources(
+            &state,
+            &mission_eval(&state),
+            &[
+                AllocationWorker {
+                    worker_id: worker_id(1),
+                    role: WorkerRole::Miner,
+                    status: AllocationWorkerStatus::Available,
+                    capabilities: vec![WorkerCapability::Transport],
+                },
+                AllocationWorker {
+                    worker_id: worker_id(2),
+                    role: WorkerRole::Miner,
+                    status: AllocationWorkerStatus::Available,
+                    capabilities: vec![WorkerCapability::Mine],
+                },
+            ],
+            &[mine_candidate(10, 10, 1, AllocationTaskPriority::Primary)],
+        );
+
+        assert_eq!(result.skipped, Vec::new());
+        assert_eq!(result.allocations.len(), 1);
+        assert_eq!(result.allocations[0].assignment.worker_id, worker_id(2));
+        assert_eq!(
+            result.allocations[0].task_requirements,
+            vec![CapabilityRequirement::new(WorkerCapability::Mine)]
+        );
+    }
+
+    #[test]
+    fn no_allocation_occurs_when_no_compatible_worker_exists() {
+        let state = base_world();
+        let result = allocate_resources(
+            &state,
+            &mission_eval(&state),
+            &[
+                AllocationWorker {
+                    worker_id: worker_id(1),
+                    role: WorkerRole::Miner,
+                    status: AllocationWorkerStatus::Available,
+                    capabilities: vec![WorkerCapability::Inspect],
+                },
+                AllocationWorker {
+                    worker_id: worker_id(2),
+                    role: WorkerRole::Miner,
+                    status: AllocationWorkerStatus::Available,
+                    capabilities: vec![WorkerCapability::Repair],
+                },
+            ],
+            &[mine_candidate(10, 10, 1, AllocationTaskPriority::Primary)],
+        );
+
+        assert_eq!(result.allocations, Vec::new());
+        assert_eq!(
+            result.skipped[0].reason,
+            AllocationSkipReason::IncompatibleCapability
         );
     }
 

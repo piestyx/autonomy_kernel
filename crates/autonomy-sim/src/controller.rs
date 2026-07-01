@@ -233,9 +233,9 @@ mod tests {
     use crate::{
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
         evaluate_mission_goal, AllocationAsset, AllocationResult, Assignment,
-        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
-        MissionRiskLevel, MissionSafetyPriority, Task, TaskDuration, TaskExecution,
-        TaskExecutionStatus, TaskKind, WorkerAction, WorldState,
+        CapabilityRequirement, MissionContinuationCondition, MissionExecutionDisposition,
+        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, Task, TaskDuration,
+        TaskExecution, TaskExecutionStatus, TaskKind, WorkerAction, WorkerCapability, WorldState,
     };
 
     use super::{
@@ -361,6 +361,8 @@ mod tests {
                     },
                 },
                 asset: AllocationAsset::ResourceNode(node_id(1)),
+                worker_capabilities: vec![WorkerCapability::Mine],
+                task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
             }],
             skipped: Vec::new(),
         }
@@ -584,6 +586,10 @@ mod tests {
                         },
                     },
                     asset: AllocationAsset::Storage(storage_id(1)),
+                    worker_capabilities: vec![WorkerCapability::Transport],
+                    task_requirements: vec![CapabilityRequirement::new(
+                        WorkerCapability::Transport,
+                    )],
                 },
                 crate::ResourceAllocation {
                     assignment: Assignment {
@@ -602,6 +608,8 @@ mod tests {
                         },
                     },
                     asset: AllocationAsset::ResourceNode(node_id(1)),
+                    worker_capabilities: vec![WorkerCapability::Mine],
+                    task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
                 },
             ],
             skipped: Vec::new(),

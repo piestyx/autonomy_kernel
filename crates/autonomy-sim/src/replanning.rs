@@ -112,10 +112,11 @@ mod tests {
     use crate::{
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
         evaluate_mission_goal, AllocationAsset, AllocationResult, Assignment,
-        ControllerDecisionReason, ControllerDecisionType, ControllerRiskState,
-        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
-        MissionRiskLevel, MissionSafetyPriority, ResourceAllocation, Task, TaskDuration,
-        TaskExecution, TaskExecutionStatus, TaskKind, WorldState,
+        CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
+        ControllerRiskState, MissionContinuationCondition, MissionExecutionDisposition,
+        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, ResourceAllocation,
+        Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, WorkerCapability,
+        WorldState,
     };
 
     use super::{replan_for_risk_shift, RiskReplanningInput};
@@ -257,6 +258,8 @@ mod tests {
                 },
             },
             asset: AllocationAsset::ResourceNode(node_id(node)),
+            worker_capabilities: vec![WorkerCapability::Mine],
+            task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
         }
     }
 

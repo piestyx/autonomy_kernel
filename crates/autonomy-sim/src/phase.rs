@@ -190,10 +190,11 @@ mod tests {
     use crate::{
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
         evaluate_mission_goal, evaluate_task_recovery, AllocationAsset, AllocationResult,
-        Assignment, MissionContinuationCondition, MissionExecutionDisposition, MissionGoal,
-        MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, ResourceAllocation, Task,
-        TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, TaskRecoveryMode,
-        TaskRecoveryRiskState, WorldState,
+        Assignment, CapabilityRequirement, MissionContinuationCondition,
+        MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionRiskLevel,
+        MissionSafetyPriority, ResourceAllocation, Task, TaskDuration, TaskExecution,
+        TaskExecutionStatus, TaskKind, TaskRecoveryMode, TaskRecoveryRiskState, WorkerCapability,
+        WorldState,
     };
 
     use super::{
@@ -330,6 +331,8 @@ mod tests {
                 },
             },
             asset: AllocationAsset::ResourceNode(node_id(1)),
+            worker_capabilities: vec![WorkerCapability::Mine],
+            task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
         }
     }
 

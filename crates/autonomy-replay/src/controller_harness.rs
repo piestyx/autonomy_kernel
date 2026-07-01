@@ -257,11 +257,12 @@ mod tests {
     };
     use autonomy_sim::{
         evaluate_mission_goal, ActionPolicy, AllocationAsset, AllocationResult, Assignment,
-        ControllerDecisionReason, ControllerDecisionType, ControllerRiskState,
-        LocalAutonomyDecision, MissionContinuationCondition, MissionExecutionDisposition,
-        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, PolicyError,
-        ResourceAllocation, ResourceKind, ResourceNode, Storage, Task, TaskDuration, TaskExecution,
-        TaskExecutionStatus, TaskKind, Worker, WorkerAction, WorkerRole, WorkerStatus, WorldState,
+        CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
+        ControllerRiskState, LocalAutonomyDecision, MissionContinuationCondition,
+        MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionRiskLevel,
+        MissionSafetyPriority, PolicyError, ResourceAllocation, ResourceKind, ResourceNode,
+        Storage, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, Worker,
+        WorkerAction, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
     };
 
     use crate::{
@@ -382,6 +383,8 @@ mod tests {
                 },
             },
             asset: AllocationAsset::ResourceNode(node_id(1)),
+            worker_capabilities: vec![WorkerCapability::Mine],
+            task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
         }
     }
 

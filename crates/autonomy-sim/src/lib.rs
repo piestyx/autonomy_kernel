@@ -1,6 +1,7 @@
 pub mod action;
 pub mod allocation;
 pub mod assignment;
+pub mod capability;
 pub mod controller;
 pub mod entity;
 pub mod failure;
@@ -24,6 +25,10 @@ pub use allocation::{
     ResourceAllocation,
 };
 pub use assignment::{ActionContext, Assignment, CausalParent};
+pub use capability::{
+    evaluate_capability_compatibility, CapabilityCompatibility, CapabilityCompatibilityReason,
+    CapabilityRequirement, WorkerCapability,
+};
 pub use controller::{
     control_decision_to_action, evaluate_local_autonomy, ControllerDecisionReason,
     ControllerDecisionResult, ControllerDecisionType, ControllerRiskState, LocalAutonomyDecision,
