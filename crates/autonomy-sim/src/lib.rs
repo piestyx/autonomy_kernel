@@ -9,6 +9,7 @@ pub mod objective;
 pub mod policy;
 pub mod proposal;
 pub mod reducer;
+pub mod replanning;
 pub mod scenario;
 pub mod scheduler;
 pub mod task;
@@ -42,6 +43,9 @@ pub use proposal::{
     ProposalValidationError, ProposedObjective,
 };
 pub use reducer::apply_action;
+pub use replanning::{
+    replan_for_risk_shift, RiskReplanningInput, RiskReplanningResult, RiskReplanningSummary,
+};
 pub use scenario::{
     build_mining_bootstrap_world, mining_bootstrap_actions, mining_bootstrap_assignment,
     mining_bootstrap_decision, mining_bootstrap_objective, mining_bootstrap_task,
