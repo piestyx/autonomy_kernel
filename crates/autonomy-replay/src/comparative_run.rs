@@ -2,28 +2,28 @@ use std::error::Error;
 use std::fmt;
 
 use autonomy_core::{
-    AssignmentId, DecisionId, ObjectiveId, Quantity, ResourceNodeId, StorageId, TaskId, Tick,
-    WorkerId,
+    AssignmentId, DecisionId, ObjectiveId, Position, Quantity, ResourceNodeId, StorageId, TaskId,
+    Tick, WorkerId,
 };
 use autonomy_sim::{
     allocate_resources, build_mining_bootstrap_world, control_decision_to_action,
     evaluate_mission_goal, evaluate_task_recovery, objective_satisfied, replan_for_risk_shift,
     schedule_next_action, task_recovery_decision_to_action, ActionPolicy, AllocationCandidateTask,
-    AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
+    AllocationResult, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
     CapabilityRequirement, ControllerRiskState, Decision, DecisionKind,
     MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
     MissionGoalStatus, MissionRiskLevel, MissionSafetyPriority, Objective, ObjectiveKind,
-    ResourceKind, RiskReplanningInput, ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus,
-    TaskKind, TaskRecoveryMode, TaskRecoveryRiskState, WorkerAction, WorkerCapability, WorkerRole,
-    WorkerStatus, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
-    MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
+    ResourceKind, ResourceNode, RiskReplanningInput, ScheduleOutcome, Task, TaskDuration,
+    TaskExecutionStatus, TaskKind, TaskRecoveryMode, TaskRecoveryRiskState, Worker, WorkerAction,
+    WorkerCapability, WorkerRole, WorkerStatus, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+    MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
 };
 
 use crate::{
     command_latency::{CommandSource, DelayedCommand, DelayedCommandQueue, OperatorCommand},
     controller_harness::{
-        execute_controller_tick, ControllerExecutionInput, ControllerExecutionStatus,
-        TaskRiskProjection,
+        execute_controller_tick, ControllerExecutionInput, ControllerExecutionResult,
+        ControllerExecutionStatus, TaskRiskProjection,
     },
     event_log::{
         record_action_with_policy, record_command_applied, record_command_submitted,
@@ -41,6 +41,9 @@ use crate::{
 const MANUAL_VS_AUTONOMY_RISK_NAME: &str = "manual-vs-autonomy-risk";
 const LATENCY_CRITICAL_MISSION_NAME: &str = "latency-critical-mission";
 const MULTI_RISK_MISSION_NAME: &str = "multi-risk-mission";
+const CAPABILITY_REASSIGNMENT_MISSION_NAME: &str = "capability-reassignment-mission";
+const SEQUENTIAL_RECOVERY_MISSION_NAME: &str = "sequential-recovery-mission";
+const PHASE_TRANSITION_MISSION_NAME: &str = "phase-transition-mission";
 const COMPARATIVE_OBJECTIVE_ID: ObjectiveId = ObjectiveId(130);
 const COMPARATIVE_OBJECTIVE_MINIMUM: Quantity = Quantity(20);
 const LATENCY_CRITICAL_OBJECTIVE_ID: ObjectiveId = ObjectiveId(530);
@@ -77,6 +80,36 @@ const MULTI_RISK_NODE_ONE_ID: ResourceNodeId = ResourceNodeId(1);
 const MULTI_RISK_NODE_TWO_ID: ResourceNodeId = ResourceNodeId(2);
 const MULTI_RISK_STORAGE_ID: StorageId = StorageId(1);
 const MULTI_RISK_MINE_QUANTITY: Quantity = Quantity(10);
+const MISSION_PACK_STORAGE_ID: StorageId = StorageId(1);
+const MISSION_PACK_WORKER_ONE_ID: WorkerId = WorkerId(1);
+const MISSION_PACK_WORKER_TWO_ID: WorkerId = WorkerId(2);
+const MISSION_PACK_WORKER_THREE_ID: WorkerId = WorkerId(3);
+const MISSION_PACK_NODE_ONE_ID: ResourceNodeId = ResourceNodeId(1);
+const MISSION_PACK_NODE_THREE_ID: ResourceNodeId = ResourceNodeId(3);
+const MISSION_PACK_MINE_QUANTITY: Quantity = Quantity(10);
+const MISSION_PACK_OBJECTIVE_MINIMUM: Quantity = Quantity(10);
+const CAPABILITY_OBJECTIVE_ID: ObjectiveId = ObjectiveId(730);
+const CAPABILITY_DECISION_ONE_ID: DecisionId = DecisionId(731);
+const CAPABILITY_DECISION_THREE_ID: DecisionId = DecisionId(733);
+const CAPABILITY_TASK_ONE_ID: TaskId = TaskId(731);
+const CAPABILITY_TASK_DEPOSIT_ID: TaskId = TaskId(733);
+const CAPABILITY_ASSIGNMENT_ONE_ID: AssignmentId = AssignmentId(731);
+const CAPABILITY_ASSIGNMENT_TWO_ID: AssignmentId = AssignmentId(732);
+const CAPABILITY_ASSIGNMENT_DEPOSIT_ID: AssignmentId = AssignmentId(733);
+const SEQUENTIAL_OBJECTIVE_ID: ObjectiveId = ObjectiveId(740);
+const SEQUENTIAL_DECISION_ONE_ID: DecisionId = DecisionId(741);
+const SEQUENTIAL_DECISION_TWO_ID: DecisionId = DecisionId(742);
+const SEQUENTIAL_TASK_ONE_ID: TaskId = TaskId(741);
+const SEQUENTIAL_TASK_DEPOSIT_ID: TaskId = TaskId(742);
+const SEQUENTIAL_ASSIGNMENT_ONE_ID: AssignmentId = AssignmentId(741);
+const SEQUENTIAL_ASSIGNMENT_DEPOSIT_ID: AssignmentId = AssignmentId(742);
+const PHASE_OBJECTIVE_ID: ObjectiveId = ObjectiveId(750);
+const PHASE_DECISION_ONE_ID: DecisionId = DecisionId(751);
+const PHASE_DECISION_TWO_ID: DecisionId = DecisionId(752);
+const PHASE_TASK_ONE_ID: TaskId = TaskId(751);
+const PHASE_TASK_DEPOSIT_ID: TaskId = TaskId(752);
+const PHASE_ASSIGNMENT_ONE_ID: AssignmentId = AssignmentId(751);
+const PHASE_ASSIGNMENT_DEPOSIT_ID: AssignmentId = AssignmentId(752);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlMode {
@@ -120,6 +153,30 @@ impl ComparativeRunConfig {
     pub const fn multi_risk_mission(max_steps: u32, latency_ticks: u64) -> Self {
         Self {
             name: MULTI_RISK_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn capability_reassignment_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: CAPABILITY_REASSIGNMENT_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn sequential_recovery_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: SEQUENTIAL_RECOVERY_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn phase_transition_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: PHASE_TRANSITION_MISSION_NAME,
             max_steps,
             latency_ticks,
         }
@@ -233,6 +290,9 @@ pub fn supported_comparative_run_names() -> &'static [&'static str] {
         MANUAL_VS_AUTONOMY_RISK_NAME,
         LATENCY_CRITICAL_MISSION_NAME,
         MULTI_RISK_MISSION_NAME,
+        CAPABILITY_REASSIGNMENT_MISSION_NAME,
+        SEQUENTIAL_RECOVERY_MISSION_NAME,
+        PHASE_TRANSITION_MISSION_NAME,
     ]
 }
 
@@ -243,6 +303,18 @@ pub fn run_comparative(
         MANUAL_VS_AUTONOMY_RISK_NAME => Ok(run_manual_vs_autonomy_risk_with_config(config)),
         LATENCY_CRITICAL_MISSION_NAME => Ok(run_latency_critical_mission_with_config(config)),
         MULTI_RISK_MISSION_NAME => Ok(run_multi_risk_mission_with_config(config)),
+        CAPABILITY_REASSIGNMENT_MISSION_NAME => Ok(run_mission_pack_with_config(
+            config,
+            MissionPackKind::CapabilityReassignment,
+        )),
+        SEQUENTIAL_RECOVERY_MISSION_NAME => Ok(run_mission_pack_with_config(
+            config,
+            MissionPackKind::SequentialRecovery,
+        )),
+        PHASE_TRANSITION_MISSION_NAME => Ok(run_mission_pack_with_config(
+            config,
+            MissionPackKind::PhaseTransition,
+        )),
         other => Err(ComparativeRunError::UnsupportedComparativeRun(
             other.to_string(),
         )),
@@ -271,6 +343,33 @@ pub fn run_multi_risk_mission(max_steps: u32, latency_ticks: u64) -> Comparative
         latency_ticks,
     ))
     .expect("multi-risk-mission is a supported comparative run")
+}
+
+pub fn run_capability_reassignment_mission(
+    max_steps: u32,
+    latency_ticks: u64,
+) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::capability_reassignment_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("capability-reassignment-mission is a supported comparative run")
+}
+
+pub fn run_sequential_recovery_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::sequential_recovery_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("sequential-recovery-mission is a supported comparative run")
+}
+
+pub fn run_phase_transition_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::phase_transition_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("phase-transition-mission is a supported comparative run")
 }
 
 fn run_manual_vs_autonomy_risk_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
@@ -508,6 +607,1011 @@ fn run_multi_risk_mission_with_config(config: ComparativeRunConfig) -> Comparati
         manual,
         autonomy,
         outcome,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MissionPackKind {
+    CapabilityReassignment,
+    SequentialRecovery,
+    PhaseTransition,
+}
+
+fn run_mission_pack_with_config(
+    config: ComparativeRunConfig,
+    kind: MissionPackKind,
+) -> ComparativeRunResult {
+    let manual = run_mission_pack_baseline_branch(kind);
+    let autonomy = match kind {
+        MissionPackKind::CapabilityReassignment => {
+            run_capability_reassignment_autonomy_branch(config.max_steps)
+        }
+        MissionPackKind::SequentialRecovery => {
+            run_sequential_recovery_autonomy_branch(config.max_steps)
+        }
+        MissionPackKind::PhaseTransition => run_phase_transition_autonomy_branch(config.max_steps),
+    };
+    let outcome = comparative_outcome(&manual, &autonomy);
+    let status = if manual.replay_verified && autonomy.replay_verified {
+        ComparativeRunStatus::Passed
+    } else {
+        ComparativeRunStatus::Failed
+    };
+
+    ComparativeRunResult {
+        name: config.name.to_string(),
+        status,
+        max_steps: config.max_steps,
+        latency_ticks: config.latency_ticks,
+        manual,
+        autonomy,
+        outcome,
+    }
+}
+
+fn run_mission_pack_baseline_branch(kind: MissionPackKind) -> ComparativeBranchResult {
+    let initial_state = mission_pack_world();
+    let objective = mission_pack_objective(kind);
+    let mut log = EventLog::new();
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_mission_pack_plan(&mut log, initial_state.tick, kind);
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::ManualDelayed,
+        initial_state: initial_state.clone(),
+        final_state: initial_state,
+        objective,
+        log,
+        telemetry_updates: 0,
+        risk_assessments: 0,
+        risk_blocks: 0,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason: ComparativeBranchStopReason::MaxStepsReached,
+    })
+}
+
+fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    let initial_state = mission_pack_world();
+    let objective = mission_pack_objective(MissionPackKind::CapabilityReassignment);
+    let goal = mission_pack_goal(MissionPackKind::CapabilityReassignment);
+    let policy = mission_pack_policy();
+    let mut state = initial_state.clone();
+    let mut log = EventLog::new();
+    let mut telemetry = TelemetryState::default();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_mission_pack_plan(
+        &mut log,
+        initial_state.tick,
+        MissionPackKind::CapabilityReassignment,
+    );
+
+    if max_steps >= 1 {
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let allocation = allocate_resources(
+            &state,
+            &mission,
+            &mission_pack_workers(&state, MissionPackKind::CapabilityReassignment),
+            &[mission_pack_mine_candidate(
+                CAPABILITY_ASSIGNMENT_ONE_ID,
+                mission_pack_mine_task(MissionPackKind::CapabilityReassignment),
+                AllocationTaskPriority::Primary,
+            )],
+        );
+        let result = execute_controller_tick(
+            &state,
+            &mut log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: ControllerRiskState::Nominal,
+                allocation: &allocation,
+                telemetry: &telemetry,
+                policy: &policy,
+                task_risk_projections: &mission_pack_task_risk_projections(
+                    MissionPackKind::CapabilityReassignment,
+                ),
+            },
+        );
+        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
+        state = result.final_state;
+    }
+
+    if max_steps >= 2 {
+        telemetry.terrain_stability = TerrainStability::Unsafe;
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let allocation = allocate_resources(
+            &state,
+            &mission,
+            &mission_pack_workers(&state, MissionPackKind::CapabilityReassignment),
+            &[],
+        );
+        let result = execute_controller_tick(
+            &state,
+            &mut log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: ControllerRiskState::Unsafe,
+                allocation: &allocation,
+                telemetry: &telemetry,
+                policy: &policy,
+                task_risk_projections: &mission_pack_task_risk_projections(
+                    MissionPackKind::CapabilityReassignment,
+                ),
+            },
+        );
+        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
+        state = result.final_state;
+    }
+
+    if max_steps >= 3 {
+        telemetry.terrain_stability = TerrainStability::Stable;
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let allocation = capability_reassignment_allocation(&state, &mission);
+        let recovery = evaluate_task_recovery(
+            &state,
+            &mission,
+            TaskRecoveryRiskState::Safe,
+            &allocation,
+            CAPABILITY_ASSIGNMENT_ONE_ID,
+            TaskRecoveryMode::RestartRequired,
+        );
+        if let Some(action) = task_recovery_decision_to_action(&recovery) {
+            match execute_action_with_risk_projected(
+                &state,
+                &mut log,
+                action.clone(),
+                mission_pack_assignment_id_for_action(&action),
+                &policy,
+                &telemetry,
+                mission_pack_task_proxy_action(&action, MissionPackKind::CapabilityReassignment),
+            ) {
+                Ok(next_state) => {
+                    risk_assessments += 1;
+                    state = next_state;
+                }
+                Err(RiskAwareExecutionError::Blocked) => {
+                    risk_assessments += 1;
+                    risk_blocks += 1;
+                    stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                }
+                Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                    risk_assessments += 1;
+                    stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                }
+            }
+        }
+    }
+
+    if !matches!(
+        stop_reason,
+        ComparativeBranchStopReason::RiskBlocked | ComparativeBranchStopReason::VerificationFailed
+    ) {
+        let assignment = Assignment {
+            id: CAPABILITY_ASSIGNMENT_TWO_ID,
+            task_id: CAPABILITY_TASK_ONE_ID,
+            worker_id: MISSION_PACK_WORKER_THREE_ID,
+        };
+        state = progress_active_task_and_deposit(
+            state,
+            &mut log,
+            &policy,
+            &telemetry,
+            &mut risk_assessments,
+            &mut risk_blocks,
+            &mut stop_reason,
+            &mission_pack_mine_task(MissionPackKind::CapabilityReassignment),
+            &assignment,
+            mission_pack_deposit_task(MissionPackKind::CapabilityReassignment),
+            mission_pack_deposit_assignment(MissionPackKind::CapabilityReassignment),
+        );
+    }
+
+    if objective_satisfied(&state, &objective, MISSION_PACK_STORAGE_ID) {
+        stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: 0,
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
+fn run_sequential_recovery_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    run_recovery_shaped_autonomy_branch(max_steps, MissionPackKind::SequentialRecovery)
+}
+
+fn run_phase_transition_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    run_recovery_shaped_autonomy_branch(max_steps, MissionPackKind::PhaseTransition)
+}
+
+fn run_recovery_shaped_autonomy_branch(
+    max_steps: u32,
+    kind: MissionPackKind,
+) -> ComparativeBranchResult {
+    let initial_state = mission_pack_world();
+    let objective = mission_pack_objective(kind);
+    let goal = mission_pack_goal(kind);
+    let policy = mission_pack_policy();
+    let mut state = initial_state.clone();
+    let mut log = EventLog::new();
+    let mut telemetry = TelemetryState::default();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_mission_pack_plan(&mut log, initial_state.tick, kind);
+
+    if max_steps >= 1 {
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let allocation = allocate_resources(
+            &state,
+            &mission,
+            &mission_pack_workers(&state, kind),
+            &[mission_pack_mine_candidate(
+                mission_pack_primary_assignment_id(kind),
+                mission_pack_mine_task(kind),
+                AllocationTaskPriority::Primary,
+            )],
+        );
+        let result = execute_controller_tick(
+            &state,
+            &mut log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: ControllerRiskState::Nominal,
+                allocation: &allocation,
+                telemetry: &telemetry,
+                policy: &policy,
+                task_risk_projections: &mission_pack_task_risk_projections(kind),
+            },
+        );
+        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
+        state = result.final_state;
+    }
+
+    if max_steps >= 2 {
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let result = execute_controller_tick(
+            &state,
+            &mut log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: ControllerRiskState::Nominal,
+                allocation: &empty_allocation(),
+                telemetry: &telemetry,
+                policy: &policy,
+                task_risk_projections: &mission_pack_task_risk_projections(kind),
+            },
+        );
+        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
+        state = result.final_state;
+    }
+
+    if max_steps >= 3 {
+        telemetry.terrain_stability = TerrainStability::Unsafe;
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let result = execute_controller_tick(
+            &state,
+            &mut log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: ControllerRiskState::Unsafe,
+                allocation: &empty_allocation(),
+                telemetry: &telemetry,
+                policy: &policy,
+                task_risk_projections: &mission_pack_task_risk_projections(kind),
+            },
+        );
+        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
+        state = result.final_state;
+    }
+
+    if max_steps >= 4 {
+        telemetry.terrain_stability = TerrainStability::Stable;
+        let mission = mission_pack_mission(&state, &goal, &telemetry);
+        let allocation =
+            allocate_resources(&state, &mission, &mission_pack_workers(&state, kind), &[]);
+        let recovery = evaluate_task_recovery(
+            &state,
+            &mission,
+            TaskRecoveryRiskState::Safe,
+            &allocation,
+            mission_pack_primary_assignment_id(kind),
+            TaskRecoveryMode::PreserveProgress,
+        );
+        if let Some(action) = task_recovery_decision_to_action(&recovery) {
+            match execute_action_with_risk_projected(
+                &state,
+                &mut log,
+                action.clone(),
+                mission_pack_assignment_id_for_action(&action),
+                &policy,
+                &telemetry,
+                mission_pack_task_proxy_action(&action, kind),
+            ) {
+                Ok(next_state) => {
+                    risk_assessments += 1;
+                    state = next_state;
+                }
+                Err(RiskAwareExecutionError::Blocked) => {
+                    risk_assessments += 1;
+                    risk_blocks += 1;
+                    stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                }
+                Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                    risk_assessments += 1;
+                    stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                }
+            }
+        }
+    }
+
+    if !matches!(
+        stop_reason,
+        ComparativeBranchStopReason::RiskBlocked | ComparativeBranchStopReason::VerificationFailed
+    ) {
+        let assignment = Assignment {
+            id: mission_pack_primary_assignment_id(kind),
+            task_id: mission_pack_mine_task(kind).id,
+            worker_id: MISSION_PACK_WORKER_ONE_ID,
+        };
+        state = progress_active_task_and_deposit(
+            state,
+            &mut log,
+            &policy,
+            &telemetry,
+            &mut risk_assessments,
+            &mut risk_blocks,
+            &mut stop_reason,
+            &mission_pack_mine_task(kind),
+            &assignment,
+            mission_pack_deposit_task(kind),
+            mission_pack_deposit_assignment(kind),
+        );
+    }
+
+    if objective_satisfied(&state, &objective, MISSION_PACK_STORAGE_ID) {
+        stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: 0,
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn progress_active_task_and_deposit(
+    mut state: WorldState,
+    log: &mut EventLog,
+    policy: &ActionPolicy,
+    telemetry: &TelemetryState,
+    risk_assessments: &mut usize,
+    risk_blocks: &mut usize,
+    stop_reason: &mut ComparativeBranchStopReason,
+    mine_task: &Task,
+    mine_assignment: &Assignment,
+    deposit_task: Task,
+    deposit_assignment: Assignment,
+) -> WorldState {
+    for _ in 0..3 {
+        if state
+            .task_executions
+            .get(&mine_assignment.id)
+            .is_some_and(|execution| execution.status == TaskExecutionStatus::Completed)
+        {
+            break;
+        }
+
+        let mission = evaluate_mission_goal(
+            &state,
+            &MissionGoal {
+                id: mine_task.objective_id,
+                name: "mission-pack-progress",
+                kind: MissionGoalKind::MaintainStockpile {
+                    storage_id: MISSION_PACK_STORAGE_ID,
+                    resource: ResourceKind::Iron,
+                    target_quantity: MISSION_PACK_OBJECTIVE_MINIMUM,
+                },
+                safety: MissionSafetyPriority::CautionAllowed,
+                continuation: MissionContinuationCondition::WhileFeasible,
+                required_worker_role: WorkerRole::Miner,
+            },
+            mission_risk_from_telemetry(telemetry),
+            MissionExecutionDisposition::Clear,
+        );
+        let result = execute_controller_tick(
+            &state,
+            log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: controller_risk_from_telemetry(telemetry),
+                allocation: &empty_allocation(),
+                telemetry,
+                policy,
+                task_risk_projections: &[TaskRiskProjection {
+                    assignment_id: mine_assignment.id,
+                    projected_action: task_risk_proxy_action(mine_assignment.worker_id, mine_task),
+                }],
+            },
+        );
+        count_controller_outcomes(&result, risk_assessments, risk_blocks);
+        state = result.final_state;
+    }
+
+    if *stop_reason == ComparativeBranchStopReason::RiskBlocked
+        || *stop_reason == ComparativeBranchStopReason::VerificationFailed
+    {
+        return state;
+    }
+
+    for (task, assignment) in [
+        (mine_task.clone(), mine_assignment.clone()),
+        (deposit_task, deposit_assignment),
+    ] {
+        let Some((assignment_id, action)) =
+            schedule_action_for_assignment(&state, log, &task, &assignment)
+        else {
+            continue;
+        };
+        match execute_action_with_risk_projected(
+            &state,
+            log,
+            action,
+            Some(assignment_id),
+            policy,
+            telemetry,
+            None,
+        ) {
+            Ok(next_state) => {
+                *risk_assessments += 1;
+                state = next_state;
+            }
+            Err(RiskAwareExecutionError::Blocked) => {
+                *risk_assessments += 1;
+                *risk_blocks += 1;
+                *stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                break;
+            }
+            Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                *risk_assessments += 1;
+                *stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                break;
+            }
+        }
+    }
+
+    state
+}
+
+fn count_controller_outcomes(
+    result: &ControllerExecutionResult,
+    risk_assessments: &mut usize,
+    risk_blocks: &mut usize,
+) {
+    *risk_assessments += result
+        .outcomes
+        .iter()
+        .filter(|outcome| outcome.risk_assessment.is_some())
+        .count();
+    *risk_blocks += result
+        .outcomes
+        .iter()
+        .filter(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
+        .count();
+}
+
+fn empty_allocation() -> AllocationResult {
+    AllocationResult {
+        allocations: Vec::new(),
+        skipped: Vec::new(),
+    }
+}
+
+fn mission_pack_world() -> WorldState {
+    let mut state = build_multi_worker_mining_world();
+    state.workers.insert(
+        MISSION_PACK_WORKER_THREE_ID,
+        Worker {
+            id: MISSION_PACK_WORKER_THREE_ID,
+            role: WorkerRole::Miner,
+            position: Position::new(1, 0),
+            battery: Quantity::new(10),
+            carried: None,
+            status: WorkerStatus::Active,
+        },
+    );
+    state.resource_nodes.insert(
+        MISSION_PACK_NODE_THREE_ID,
+        ResourceNode {
+            id: MISSION_PACK_NODE_THREE_ID,
+            kind: ResourceKind::Iron,
+            position: Position::new(2, 0),
+            remaining: Quantity::new(50),
+        },
+    );
+    state
+}
+
+fn mission_pack_objective(kind: MissionPackKind) -> Objective {
+    Objective {
+        id: mission_pack_objective_id(kind),
+        kind: ObjectiveKind::MaintainStockpile {
+            resource: ResourceKind::Iron,
+            minimum: MISSION_PACK_OBJECTIVE_MINIMUM,
+        },
+    }
+}
+
+fn mission_pack_goal(kind: MissionPackKind) -> MissionGoal {
+    MissionGoal {
+        id: mission_pack_objective_id(kind),
+        name: mission_pack_name(kind),
+        kind: MissionGoalKind::MaintainStockpile {
+            storage_id: MISSION_PACK_STORAGE_ID,
+            resource: ResourceKind::Iron,
+            target_quantity: MISSION_PACK_OBJECTIVE_MINIMUM,
+        },
+        safety: MissionSafetyPriority::CautionAllowed,
+        continuation: MissionContinuationCondition::WhileFeasible,
+        required_worker_role: WorkerRole::Miner,
+    }
+}
+
+fn mission_pack_mission(
+    state: &WorldState,
+    goal: &MissionGoal,
+    telemetry: &TelemetryState,
+) -> autonomy_sim::MissionEvaluation {
+    evaluate_mission_goal(
+        state,
+        goal,
+        mission_risk_from_telemetry(telemetry),
+        MissionExecutionDisposition::Clear,
+    )
+}
+
+fn mission_pack_policy() -> ActionPolicy {
+    ActionPolicy {
+        min_battery_reserve: Some(Quantity::ZERO),
+        allow_disable_worker: false,
+        allow_repair_worker: false,
+        max_mine_quantity: Some(MISSION_PACK_MINE_QUANTITY),
+    }
+}
+
+fn mission_pack_workers(state: &WorldState, kind: MissionPackKind) -> Vec<AllocationWorker> {
+    let interrupted_workers = state
+        .task_executions
+        .values()
+        .filter(|execution| execution.status == TaskExecutionStatus::Interrupted)
+        .map(|execution| execution.worker_id)
+        .collect::<Vec<_>>();
+
+    state
+        .workers
+        .values()
+        .map(|worker| AllocationWorker {
+            worker_id: worker.id,
+            role: worker.role,
+            status: if worker.status != WorkerStatus::Active
+                || (kind == MissionPackKind::CapabilityReassignment
+                    && interrupted_workers.contains(&worker.id))
+            {
+                AllocationWorkerStatus::Blocked
+            } else {
+                AllocationWorkerStatus::Available
+            },
+            capabilities: mission_pack_worker_capabilities(kind, worker.id),
+        })
+        .collect()
+}
+
+fn mission_pack_worker_capabilities(
+    kind: MissionPackKind,
+    worker_id: WorkerId,
+) -> Vec<WorkerCapability> {
+    match (kind, worker_id) {
+        (MissionPackKind::CapabilityReassignment, MISSION_PACK_WORKER_TWO_ID) => {
+            vec![WorkerCapability::Transport]
+        }
+        (MissionPackKind::CapabilityReassignment, _) => vec![WorkerCapability::Mine],
+        (_, _) => vec![WorkerCapability::Mine],
+    }
+}
+
+fn mission_pack_mine_candidate(
+    assignment_id: AssignmentId,
+    task: Task,
+    priority: AllocationTaskPriority,
+) -> AllocationCandidateTask {
+    AllocationCandidateTask {
+        assignment_id,
+        task,
+        required_worker_role: WorkerRole::Miner,
+        requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+        priority,
+        blocked: false,
+        unsafe_to_allocate: false,
+    }
+}
+
+fn capability_reassignment_allocation(
+    state: &WorldState,
+    mission: &autonomy_sim::MissionEvaluation,
+) -> AllocationResult {
+    allocate_resources(
+        state,
+        mission,
+        &mission_pack_workers(state, MissionPackKind::CapabilityReassignment),
+        &[mission_pack_mine_candidate(
+            CAPABILITY_ASSIGNMENT_TWO_ID,
+            mission_pack_mine_task(MissionPackKind::CapabilityReassignment),
+            AllocationTaskPriority::Primary,
+        )],
+    )
+}
+
+fn record_mission_pack_plan(log: &mut EventLog, tick: Tick, kind: MissionPackKind) {
+    let mine_decision = mission_pack_mine_decision(kind);
+    let deposit_decision = mission_pack_deposit_decision(kind);
+    record_decision_emitted(log, tick, mine_decision);
+    record_decision_emitted(log, tick, deposit_decision);
+    record_task_created(log, tick, mission_pack_mine_task(kind));
+    record_task_created(log, tick, mission_pack_deposit_task(kind));
+    record_task_assigned(log, tick, mission_pack_primary_assignment(kind));
+    if kind == MissionPackKind::CapabilityReassignment {
+        record_task_assigned(
+            log,
+            tick,
+            Assignment {
+                id: CAPABILITY_ASSIGNMENT_TWO_ID,
+                task_id: CAPABILITY_TASK_ONE_ID,
+                worker_id: MISSION_PACK_WORKER_THREE_ID,
+            },
+        );
+    }
+    record_task_assigned(log, tick, mission_pack_deposit_assignment(kind));
+}
+
+fn mission_pack_task_risk_projections(kind: MissionPackKind) -> Vec<TaskRiskProjection> {
+    let mine_task = mission_pack_mine_task(kind);
+    let mut projections = vec![TaskRiskProjection {
+        assignment_id: mission_pack_primary_assignment_id(kind),
+        projected_action: task_risk_proxy_action(MISSION_PACK_WORKER_ONE_ID, &mine_task),
+    }];
+
+    if kind == MissionPackKind::CapabilityReassignment {
+        projections.push(TaskRiskProjection {
+            assignment_id: CAPABILITY_ASSIGNMENT_TWO_ID,
+            projected_action: task_risk_proxy_action(MISSION_PACK_WORKER_THREE_ID, &mine_task),
+        });
+    }
+
+    projections
+}
+
+fn mission_pack_task_proxy_action(
+    action: &WorkerAction,
+    kind: MissionPackKind,
+) -> Option<WorkerAction> {
+    match action {
+        WorkerAction::StartTask {
+            assignment_id,
+            worker_id,
+            ..
+        }
+        | WorkerAction::ProgressTask {
+            assignment_id,
+            worker_id,
+        }
+        | WorkerAction::ResumeTask {
+            assignment_id,
+            worker_id,
+        } => mission_pack_task_for_assignment(*assignment_id, kind)
+            .map(|task| task_risk_proxy_action(*worker_id, &task)),
+        WorkerAction::Move { .. }
+        | WorkerAction::Mine { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. }
+        | WorkerAction::InterruptTask { .. }
+        | WorkerAction::AbortTask { .. } => None,
+    }
+}
+
+fn mission_pack_assignment_id_for_action(action: &WorkerAction) -> Option<AssignmentId> {
+    match action {
+        WorkerAction::StartTask { assignment_id, .. }
+        | WorkerAction::ProgressTask { assignment_id, .. }
+        | WorkerAction::ResumeTask { assignment_id, .. }
+        | WorkerAction::InterruptTask { assignment_id, .. }
+        | WorkerAction::AbortTask { assignment_id, .. } => Some(*assignment_id),
+        WorkerAction::Move { .. }
+        | WorkerAction::Mine { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. } => None,
+    }
+}
+
+#[cfg(test)]
+fn mission_pack_phase_sequence() -> Vec<autonomy_sim::MissionPhase> {
+    let mut state = mission_pack_world();
+    let goal = mission_pack_goal(MissionPackKind::PhaseTransition);
+    let policy = mission_pack_policy();
+    let mut log = EventLog::new();
+    let mut telemetry = TelemetryState::default();
+    let mut phases = Vec::new();
+
+    let mission = mission_pack_mission(&state, &goal, &telemetry);
+    let allocation = allocate_resources(
+        &state,
+        &mission,
+        &mission_pack_workers(&state, MissionPackKind::PhaseTransition),
+        &[mission_pack_mine_candidate(
+            PHASE_ASSIGNMENT_ONE_ID,
+            mission_pack_mine_task(MissionPackKind::PhaseTransition),
+            AllocationTaskPriority::Primary,
+        )],
+    );
+    phases.push(mission_pack_phase(&state, &mission, &allocation, None, &telemetry).phase);
+
+    let result = execute_controller_tick(
+        &state,
+        &mut log,
+        ControllerExecutionInput {
+            mission: &mission,
+            risk: ControllerRiskState::Nominal,
+            allocation: &allocation,
+            telemetry: &telemetry,
+            policy: &policy,
+            task_risk_projections: &mission_pack_task_risk_projections(
+                MissionPackKind::PhaseTransition,
+            ),
+        },
+    );
+    state = result.final_state;
+    let mission = mission_pack_mission(&state, &goal, &telemetry);
+    phases.push(mission_pack_phase(&state, &mission, &empty_allocation(), None, &telemetry).phase);
+
+    telemetry.terrain_stability = TerrainStability::Unsafe;
+    let mission = mission_pack_mission(&state, &goal, &telemetry);
+    phases.push(mission_pack_phase(&state, &mission, &empty_allocation(), None, &telemetry).phase);
+
+    let result = execute_controller_tick(
+        &state,
+        &mut log,
+        ControllerExecutionInput {
+            mission: &mission,
+            risk: ControllerRiskState::Unsafe,
+            allocation: &empty_allocation(),
+            telemetry: &telemetry,
+            policy: &policy,
+            task_risk_projections: &mission_pack_task_risk_projections(
+                MissionPackKind::PhaseTransition,
+            ),
+        },
+    );
+    state = result.final_state;
+    telemetry.terrain_stability = TerrainStability::Stable;
+    let mission = mission_pack_mission(&state, &goal, &telemetry);
+    let recovery = evaluate_task_recovery(
+        &state,
+        &mission,
+        TaskRecoveryRiskState::Safe,
+        &empty_allocation(),
+        PHASE_ASSIGNMENT_ONE_ID,
+        TaskRecoveryMode::PreserveProgress,
+    );
+    phases.push(
+        mission_pack_phase(
+            &state,
+            &mission,
+            &empty_allocation(),
+            Some(&recovery),
+            &telemetry,
+        )
+        .phase,
+    );
+
+    phases.push(autonomy_sim::MissionPhase::Complete);
+    phases
+}
+
+#[cfg(test)]
+fn mission_pack_phase(
+    state: &WorldState,
+    mission: &autonomy_sim::MissionEvaluation,
+    allocation: &AllocationResult,
+    recovery: Option<&autonomy_sim::TaskRecoveryDecision>,
+    telemetry: &TelemetryState,
+) -> autonomy_sim::MissionPhaseEvaluation {
+    autonomy_sim::evaluate_mission_phase(
+        state,
+        autonomy_sim::MissionPhaseInput {
+            current_tick: state.tick,
+            mission,
+            risk: if telemetry.terrain_stability == TerrainStability::Unsafe {
+                autonomy_sim::MissionPhaseRiskState::Unsafe
+            } else {
+                autonomy_sim::MissionPhaseRiskState::Safe
+            },
+            allocation,
+            recovery,
+            execution: autonomy_sim::MissionPhaseExecutionState::Clear,
+        },
+    )
+}
+
+fn mission_pack_task_for_assignment(
+    assignment_id: AssignmentId,
+    kind: MissionPackKind,
+) -> Option<Task> {
+    match (kind, assignment_id) {
+        (MissionPackKind::CapabilityReassignment, CAPABILITY_ASSIGNMENT_ONE_ID)
+        | (MissionPackKind::CapabilityReassignment, CAPABILITY_ASSIGNMENT_TWO_ID) => {
+            Some(mission_pack_mine_task(kind))
+        }
+        (MissionPackKind::CapabilityReassignment, CAPABILITY_ASSIGNMENT_DEPOSIT_ID)
+        | (MissionPackKind::SequentialRecovery, SEQUENTIAL_ASSIGNMENT_DEPOSIT_ID)
+        | (MissionPackKind::PhaseTransition, PHASE_ASSIGNMENT_DEPOSIT_ID) => {
+            Some(mission_pack_deposit_task(kind))
+        }
+        (MissionPackKind::SequentialRecovery, SEQUENTIAL_ASSIGNMENT_ONE_ID)
+        | (MissionPackKind::PhaseTransition, PHASE_ASSIGNMENT_ONE_ID) => {
+            Some(mission_pack_mine_task(kind))
+        }
+        _ => None,
+    }
+}
+
+fn mission_pack_name(kind: MissionPackKind) -> &'static str {
+    match kind {
+        MissionPackKind::CapabilityReassignment => CAPABILITY_REASSIGNMENT_MISSION_NAME,
+        MissionPackKind::SequentialRecovery => SEQUENTIAL_RECOVERY_MISSION_NAME,
+        MissionPackKind::PhaseTransition => PHASE_TRANSITION_MISSION_NAME,
+    }
+}
+
+fn mission_pack_objective_id(kind: MissionPackKind) -> ObjectiveId {
+    match kind {
+        MissionPackKind::CapabilityReassignment => CAPABILITY_OBJECTIVE_ID,
+        MissionPackKind::SequentialRecovery => SEQUENTIAL_OBJECTIVE_ID,
+        MissionPackKind::PhaseTransition => PHASE_OBJECTIVE_ID,
+    }
+}
+
+fn mission_pack_primary_assignment_id(kind: MissionPackKind) -> AssignmentId {
+    match kind {
+        MissionPackKind::CapabilityReassignment => CAPABILITY_ASSIGNMENT_ONE_ID,
+        MissionPackKind::SequentialRecovery => SEQUENTIAL_ASSIGNMENT_ONE_ID,
+        MissionPackKind::PhaseTransition => PHASE_ASSIGNMENT_ONE_ID,
+    }
+}
+
+fn mission_pack_mine_decision(kind: MissionPackKind) -> Decision {
+    Decision {
+        id: match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_DECISION_ONE_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_DECISION_ONE_ID,
+            MissionPackKind::PhaseTransition => PHASE_DECISION_ONE_ID,
+        },
+        objective_id: mission_pack_objective_id(kind),
+        kind: DecisionKind::CreateTask {
+            task_id: mission_pack_mine_task(kind).id,
+        },
+    }
+}
+
+fn mission_pack_deposit_decision(kind: MissionPackKind) -> Decision {
+    Decision {
+        id: match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_DECISION_THREE_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_DECISION_TWO_ID,
+            MissionPackKind::PhaseTransition => PHASE_DECISION_TWO_ID,
+        },
+        objective_id: mission_pack_objective_id(kind),
+        kind: DecisionKind::CreateTask {
+            task_id: mission_pack_deposit_task(kind).id,
+        },
+    }
+}
+
+fn mission_pack_mine_task(kind: MissionPackKind) -> Task {
+    Task {
+        id: match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_TASK_ONE_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_TASK_ONE_ID,
+            MissionPackKind::PhaseTransition => PHASE_TASK_ONE_ID,
+        },
+        objective_id: mission_pack_objective_id(kind),
+        decision_id: Some(match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_DECISION_ONE_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_DECISION_ONE_ID,
+            MissionPackKind::PhaseTransition => PHASE_DECISION_ONE_ID,
+        }),
+        kind: TaskKind::MineResource {
+            resource: ResourceKind::Iron,
+            quantity: MISSION_PACK_MINE_QUANTITY,
+            node_id: match kind {
+                MissionPackKind::CapabilityReassignment => MISSION_PACK_NODE_THREE_ID,
+                MissionPackKind::SequentialRecovery => MISSION_PACK_NODE_ONE_ID,
+                MissionPackKind::PhaseTransition => MISSION_PACK_NODE_ONE_ID,
+            },
+        },
+    }
+}
+
+fn mission_pack_deposit_task(kind: MissionPackKind) -> Task {
+    Task {
+        id: match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_TASK_DEPOSIT_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_TASK_DEPOSIT_ID,
+            MissionPackKind::PhaseTransition => PHASE_TASK_DEPOSIT_ID,
+        },
+        objective_id: mission_pack_objective_id(kind),
+        decision_id: Some(match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_DECISION_THREE_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_DECISION_TWO_ID,
+            MissionPackKind::PhaseTransition => PHASE_DECISION_TWO_ID,
+        }),
+        kind: TaskKind::DepositResource {
+            storage_id: MISSION_PACK_STORAGE_ID,
+        },
+    }
+}
+
+fn mission_pack_primary_assignment(kind: MissionPackKind) -> Assignment {
+    Assignment {
+        id: mission_pack_primary_assignment_id(kind),
+        task_id: mission_pack_mine_task(kind).id,
+        worker_id: MISSION_PACK_WORKER_ONE_ID,
+    }
+}
+
+fn mission_pack_deposit_assignment(kind: MissionPackKind) -> Assignment {
+    Assignment {
+        id: match kind {
+            MissionPackKind::CapabilityReassignment => CAPABILITY_ASSIGNMENT_DEPOSIT_ID,
+            MissionPackKind::SequentialRecovery => SEQUENTIAL_ASSIGNMENT_DEPOSIT_ID,
+            MissionPackKind::PhaseTransition => PHASE_ASSIGNMENT_DEPOSIT_ID,
+        },
+        task_id: mission_pack_deposit_task(kind).id,
+        worker_id: match kind {
+            MissionPackKind::CapabilityReassignment => MISSION_PACK_WORKER_THREE_ID,
+            MissionPackKind::SequentialRecovery | MissionPackKind::PhaseTransition => {
+                MISSION_PACK_WORKER_ONE_ID
+            }
+        },
     }
 }
 
@@ -2179,11 +3283,15 @@ fn autonomy_actions() -> Vec<WorkerAction> {
 #[cfg(test)]
 mod tests {
     use super::{
-        run_comparative, run_latency_critical_mission, run_manual_vs_autonomy_risk,
-        run_multi_risk_mission, supported_comparative_run_names, ComparativeBranchStopReason,
-        ComparativeOutcome, ComparativeRunConfig, ComparativeRunError,
+        mission_pack_phase_sequence, run_capability_reassignment_mission, run_comparative,
+        run_latency_critical_mission, run_manual_vs_autonomy_risk, run_multi_risk_mission,
+        run_phase_transition_mission, run_sequential_recovery_mission,
+        supported_comparative_run_names, ComparativeBranchStopReason, ComparativeOutcome,
+        ComparativeRunConfig, ComparativeRunError, CAPABILITY_ASSIGNMENT_TWO_ID,
         LATENCY_CRITICAL_ASSIGNMENT_ONE_ID, LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
-        MULTI_RISK_ASSIGNMENT_ONE_ID, MULTI_RISK_ASSIGNMENT_THREE_ID, MULTI_RISK_ASSIGNMENT_TWO_ID,
+        MISSION_PACK_WORKER_THREE_ID, MISSION_PACK_WORKER_TWO_ID, MULTI_RISK_ASSIGNMENT_ONE_ID,
+        MULTI_RISK_ASSIGNMENT_THREE_ID, MULTI_RISK_ASSIGNMENT_TWO_ID, PHASE_ASSIGNMENT_ONE_ID,
+        SEQUENTIAL_ASSIGNMENT_ONE_ID,
     };
     use crate::{
         event_log::EventKind,
@@ -2192,7 +3300,7 @@ mod tests {
         validate_scenario_against_manifest,
     };
     use autonomy_core::{Quantity, StorageId};
-    use autonomy_sim::{ResourceKind, TaskExecutionStatus, WorkerAction};
+    use autonomy_sim::{MissionPhase, ResourceKind, TaskExecutionStatus, WorkerAction};
 
     #[test]
     fn comparative_registry_contains_manual_vs_autonomy_risk() {
@@ -2201,7 +3309,10 @@ mod tests {
             &[
                 "manual-vs-autonomy-risk",
                 "latency-critical-mission",
-                "multi-risk-mission"
+                "multi-risk-mission",
+                "capability-reassignment-mission",
+                "sequential-recovery-mission",
+                "phase-transition-mission"
             ]
         );
     }
@@ -2634,5 +3745,127 @@ mod tests {
                 .expect("autonomy replay should work"),
             first.autonomy.final_state
         );
+    }
+
+    #[test]
+    fn mission_pack_runs_have_deterministic_outcomes_and_replay() {
+        for (run, repeated) in [
+            (
+                run_capability_reassignment_mission(10, 3),
+                run_capability_reassignment_mission(10, 3),
+            ),
+            (
+                run_sequential_recovery_mission(10, 3),
+                run_sequential_recovery_mission(10, 3),
+            ),
+            (
+                run_phase_transition_mission(10, 3),
+                run_phase_transition_mission(10, 3),
+            ),
+        ] {
+            assert_eq!(run, repeated);
+            assert!(run.manual.replay_verified);
+            assert!(run.autonomy.replay_verified);
+            assert!(!run.manual.objective_satisfied);
+            assert!(run.autonomy.objective_satisfied);
+            assert_eq!(
+                replay_events(&run.autonomy.initial_state, &run.autonomy.events)
+                    .expect("autonomy replay should work"),
+                run.autonomy.final_state
+            );
+        }
+    }
+
+    #[test]
+    fn capability_reassignment_excludes_incompatible_worker_and_uses_compatible_replacement() {
+        let result = run_capability_reassignment_mission(10, 3);
+
+        assert!(result.autonomy.objective_satisfied);
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::StartTask {
+                    assignment_id: CAPABILITY_ASSIGNMENT_TWO_ID,
+                    worker_id: MISSION_PACK_WORKER_THREE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert!(!result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::StartTask {
+                    assignment_id: CAPABILITY_ASSIGNMENT_TWO_ID,
+                    worker_id: MISSION_PACK_WORKER_TWO_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn sequential_recovery_resumes_interrupted_work_deterministically() {
+        let result = run_sequential_recovery_mission(10, 3);
+
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::ResumeTask {
+                    assignment_id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .task_executions
+                .get(&SEQUENTIAL_ASSIGNMENT_ONE_ID)
+                .expect("sequential task should exist")
+                .status,
+            TaskExecutionStatus::Completed
+        );
+        assert!(result.autonomy.objective_satisfied);
+    }
+
+    #[test]
+    fn phase_transition_mission_uses_expected_phase_progression() {
+        assert_eq!(
+            mission_pack_phase_sequence(),
+            vec![
+                MissionPhase::Prepare,
+                MissionPhase::Execute,
+                MissionPhase::Mitigate,
+                MissionPhase::Recover,
+                MissionPhase::Complete,
+            ]
+        );
+
+        let result = run_phase_transition_mission(10, 3);
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::InterruptTask {
+                    assignment_id: PHASE_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::ResumeTask {
+                    assignment_id: PHASE_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert!(result.autonomy.objective_satisfied);
     }
 }

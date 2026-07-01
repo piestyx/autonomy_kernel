@@ -13,6 +13,9 @@ const RUN_NAMES: &[&str] = &[
     "manual-vs-autonomy-risk",
     "latency-critical-mission",
     "multi-risk-mission",
+    "capability-reassignment-mission",
+    "sequential-recovery-mission",
+    "phase-transition-mission",
     "bounded-proposal-risk",
     "multi-worker-mining",
     "latency-risk-demo",
@@ -88,6 +91,27 @@ const RUN_CATALOG: &[RunCatalogEntry] = &[
         purpose: "Bounded local autonomy over sequential mission risk changes with deterministic replay evidence.",
         primary_command:
             "cargo run -q -p autonomy-cli -- run-comparative multi-risk-mission 14 3",
+    },
+    RunCatalogEntry {
+        name: "capability-reassignment-mission",
+        kind: RunKind::Comparative,
+        purpose: "Bounded mission run where capability-aware allocation selects a compatible replacement after interruption.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative capability-reassignment-mission 10 3",
+    },
+    RunCatalogEntry {
+        name: "sequential-recovery-mission",
+        kind: RunKind::Comparative,
+        purpose: "Bounded mission run where interrupted multi-tick work resumes deterministically before completion.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative sequential-recovery-mission 10 3",
+    },
+    RunCatalogEntry {
+        name: "phase-transition-mission",
+        kind: RunKind::Comparative,
+        purpose: "Bounded mission run exercising prepare, execute, mitigate, recover, and complete phase vocabulary.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative phase-transition-mission 10 3",
     },
     RunCatalogEntry {
         name: "bounded-proposal-risk",
@@ -198,6 +222,9 @@ mod tests {
                 "manual-vs-autonomy-risk",
                 "latency-critical-mission",
                 "multi-risk-mission",
+                "capability-reassignment-mission",
+                "sequential-recovery-mission",
+                "phase-transition-mission",
                 "bounded-proposal-risk",
                 "multi-worker-mining",
                 "latency-risk-demo",

@@ -500,6 +500,9 @@ pub fn run_cli_comparative(
         "manual-vs-autonomy-risk" => "manual-vs-autonomy-risk",
         "latency-critical-mission" => "latency-critical-mission",
         "multi-risk-mission" => "multi-risk-mission",
+        "capability-reassignment-mission" => "capability-reassignment-mission",
+        "sequential-recovery-mission" => "sequential-recovery-mission",
+        "phase-transition-mission" => "phase-transition-mission",
         other => return Err(CliError::UnsupportedComparativeRun(other.to_string())),
     };
 
@@ -851,7 +854,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n"
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n- capability-reassignment-mission\n- sequential-recovery-mission\n- phase-transition-mission\n"
         );
     }
 
@@ -891,7 +894,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- comparative multi-risk-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n- demo-report latency-critical-mission-evidence\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- comparative multi-risk-mission\n- comparative capability-reassignment-mission\n- comparative sequential-recovery-mission\n- comparative phase-transition-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n- demo-report latency-critical-mission-evidence\n"
         );
     }
 
@@ -1074,6 +1077,24 @@ mod tests {
         assert!(first.contains("manual_risk_blocks: 1\n"));
         assert!(first.contains("autonomy_objective_satisfied: true\n"));
         assert!(first.contains("autonomy_capsule_fingerprint: fp:46853f8a047edb8e\n"));
+    }
+
+    #[test]
+    fn mission_pack_comparative_outputs_are_deterministic() {
+        for name in [
+            "capability-reassignment-mission",
+            "sequential-recovery-mission",
+            "phase-transition-mission",
+        ] {
+            let first = run_cli(["run-comparative", name, "10", "3"]).expect("run should succeed");
+            let second = run_cli(["run-comparative", name, "10", "3"]).expect("run should succeed");
+
+            assert_eq!(first, second);
+            assert!(first.contains(&format!("comparative_run: {name}\n")));
+            assert!(first.contains("status: passed\n"));
+            assert!(first.contains("autonomy_objective_satisfied: true\n"));
+            assert!(first.contains("autonomy_replay_verified: true\n"));
+        }
     }
 
     #[test]

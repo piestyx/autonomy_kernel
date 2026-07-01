@@ -525,8 +525,11 @@ mod tests {
                 "manual-vs-autonomy-risk",
                 "latency-critical-mission",
                 "multi-risk-mission",
+                "capability-reassignment-mission",
+                "sequential-recovery-mission",
+                "phase-transition-mission",
             ]),
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n"
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n- capability-reassignment-mission\n- sequential-recovery-mission\n- phase-transition-mission\n"
         );
     }
 
