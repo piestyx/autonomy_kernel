@@ -9,6 +9,7 @@ pub mod failure;
 pub mod mission;
 pub mod objective;
 pub mod phase;
+pub mod plan_template;
 pub mod policy;
 pub mod proposal;
 pub mod recovery;
@@ -53,6 +54,11 @@ pub use objective::{Objective, ObjectiveKind};
 pub use phase::{
     evaluate_mission_phase, MissionPhase, MissionPhaseEvaluation, MissionPhaseExecutionState,
     MissionPhaseInput, MissionPhaseReason, MissionPhaseRiskState,
+};
+pub use plan_template::{
+    select_plan_templates, selected_template_candidates, PlanTemplate, PlanTemplateEvaluation,
+    PlanTemplateId, PlanTemplateKind, PlanTemplateReason, PlanTemplateSelectionResult,
+    PlanTemplateStatus,
 };
 pub use policy::{validate_action_policy, ActionPolicy, PolicyError};
 pub use proposal::{
