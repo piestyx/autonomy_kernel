@@ -499,6 +499,7 @@ pub fn run_cli_comparative(
     let scenario_name = match name {
         "manual-vs-autonomy-risk" => "manual-vs-autonomy-risk",
         "latency-critical-mission" => "latency-critical-mission",
+        "multi-risk-mission" => "multi-risk-mission",
         other => return Err(CliError::UnsupportedComparativeRun(other.to_string())),
     };
 
@@ -850,7 +851,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n"
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n"
         );
     }
 
@@ -890,7 +891,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n- demo-report latency-critical-mission-evidence\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- comparative multi-risk-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n- demo-report latency-critical-mission-evidence\n"
         );
     }
 
@@ -1057,6 +1058,22 @@ mod tests {
         assert!(first.contains("manual_commands_applied: 0\n"));
         assert!(first.contains("autonomy_objective_satisfied: true\n"));
         assert!(first.contains("autonomy_capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn multi_risk_comparative_output_is_deterministic() {
+        let first = run_cli(["run-comparative", "multi-risk-mission", "14", "3"])
+            .expect("comparative run should succeed");
+        let second = run_cli(["run-comparative", "multi-risk-mission", "14", "3"])
+            .expect("comparative run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("comparative_run: multi-risk-mission\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("outcome: autonomy_avoided_risk\n"));
+        assert!(first.contains("manual_risk_blocks: 1\n"));
+        assert!(first.contains("autonomy_objective_satisfied: true\n"));
+        assert!(first.contains("autonomy_capsule_fingerprint: fp:46853f8a047edb8e\n"));
     }
 
     #[test]

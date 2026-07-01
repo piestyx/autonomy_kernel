@@ -12,6 +12,7 @@ const RUN_NAMES: &[&str] = &[
     "risk-shift-mining",
     "manual-vs-autonomy-risk",
     "latency-critical-mission",
+    "multi-risk-mission",
     "bounded-proposal-risk",
     "multi-worker-mining",
     "latency-risk-demo",
@@ -80,6 +81,13 @@ const RUN_CATALOG: &[RunCatalogEntry] = &[
         purpose: "Latency-critical mission comparison where delayed intervention misses the mitigation window and local bounded autonomy responds in time.",
         primary_command:
             "cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3",
+    },
+    RunCatalogEntry {
+        name: "multi-risk-mission",
+        kind: RunKind::Comparative,
+        purpose: "Bounded local autonomy over sequential mission risk changes with deterministic replay evidence.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative multi-risk-mission 14 3",
     },
     RunCatalogEntry {
         name: "bounded-proposal-risk",
@@ -189,6 +197,7 @@ mod tests {
                 "risk-shift-mining",
                 "manual-vs-autonomy-risk",
                 "latency-critical-mission",
+                "multi-risk-mission",
                 "bounded-proposal-risk",
                 "multi-worker-mining",
                 "latency-risk-demo",

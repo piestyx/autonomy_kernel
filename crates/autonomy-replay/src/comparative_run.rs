@@ -7,19 +7,24 @@ use autonomy_core::{
 };
 use autonomy_sim::{
     allocate_resources, build_mining_bootstrap_world, control_decision_to_action,
-    evaluate_mission_goal, objective_satisfied, replan_for_risk_shift, schedule_next_action,
-    ActionPolicy, AllocationCandidateTask, AllocationTaskPriority, AllocationWorker,
-    AllocationWorkerStatus, Assignment, ControllerRiskState, Decision, DecisionKind,
-    MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
-    MissionGoalStatus, MissionRiskLevel, MissionSafetyPriority, Objective, ObjectiveKind,
-    ResourceKind, RiskReplanningInput, ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus,
-    TaskKind, WorkerAction, WorkerRole, WorkerStatus, WorldState,
+    evaluate_mission_goal, evaluate_task_recovery, objective_satisfied, replan_for_risk_shift,
+    schedule_next_action, task_recovery_decision_to_action, ActionPolicy, AllocationCandidateTask,
+    AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
+    ControllerRiskState, Decision, DecisionKind, MissionContinuationCondition,
+    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus, MissionRiskLevel,
+    MissionSafetyPriority, Objective, ObjectiveKind, ResourceKind, RiskReplanningInput,
+    ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus, TaskKind, TaskRecoveryMode,
+    TaskRecoveryRiskState, WorkerAction, WorkerRole, WorkerStatus, WorldState,
     MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID,
     MINING_BOOTSTRAP_WORKER_ID,
 };
 
 use crate::{
     command_latency::{CommandSource, DelayedCommand, DelayedCommandQueue, OperatorCommand},
+    controller_harness::{
+        execute_controller_tick, ControllerExecutionInput, ControllerExecutionStatus,
+        TaskRiskProjection,
+    },
     event_log::{
         record_action_with_policy, record_command_applied, record_command_submitted,
         record_decision_emitted, record_objective_accepted, record_risk_assessed,
@@ -35,6 +40,7 @@ use crate::{
 
 const MANUAL_VS_AUTONOMY_RISK_NAME: &str = "manual-vs-autonomy-risk";
 const LATENCY_CRITICAL_MISSION_NAME: &str = "latency-critical-mission";
+const MULTI_RISK_MISSION_NAME: &str = "multi-risk-mission";
 const COMPARATIVE_OBJECTIVE_ID: ObjectiveId = ObjectiveId(130);
 const COMPARATIVE_OBJECTIVE_MINIMUM: Quantity = Quantity(20);
 const LATENCY_CRITICAL_OBJECTIVE_ID: ObjectiveId = ObjectiveId(530);
@@ -54,6 +60,23 @@ const LATENCY_CRITICAL_NODE_ONE_ID: ResourceNodeId = ResourceNodeId(1);
 const LATENCY_CRITICAL_NODE_TWO_ID: ResourceNodeId = ResourceNodeId(2);
 const LATENCY_CRITICAL_STORAGE_ID: StorageId = StorageId(1);
 const LATENCY_CRITICAL_MINE_QUANTITY: Quantity = Quantity(10);
+const MULTI_RISK_OBJECTIVE_ID: ObjectiveId = ObjectiveId(630);
+const MULTI_RISK_OBJECTIVE_MINIMUM: Quantity = Quantity(10);
+const MULTI_RISK_DECISION_ONE_ID: DecisionId = DecisionId(631);
+const MULTI_RISK_DECISION_TWO_ID: DecisionId = DecisionId(632);
+const MULTI_RISK_DECISION_THREE_ID: DecisionId = DecisionId(633);
+const MULTI_RISK_TASK_ONE_ID: TaskId = TaskId(631);
+const MULTI_RISK_TASK_TWO_ID: TaskId = TaskId(632);
+const MULTI_RISK_TASK_THREE_ID: TaskId = TaskId(633);
+const MULTI_RISK_ASSIGNMENT_ONE_ID: AssignmentId = AssignmentId(631);
+const MULTI_RISK_ASSIGNMENT_TWO_ID: AssignmentId = AssignmentId(632);
+const MULTI_RISK_ASSIGNMENT_THREE_ID: AssignmentId = AssignmentId(633);
+const MULTI_RISK_WORKER_ONE_ID: WorkerId = WorkerId(1);
+const MULTI_RISK_WORKER_TWO_ID: WorkerId = WorkerId(2);
+const MULTI_RISK_NODE_ONE_ID: ResourceNodeId = ResourceNodeId(1);
+const MULTI_RISK_NODE_TWO_ID: ResourceNodeId = ResourceNodeId(2);
+const MULTI_RISK_STORAGE_ID: StorageId = StorageId(1);
+const MULTI_RISK_MINE_QUANTITY: Quantity = Quantity(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlMode {
@@ -89,6 +112,14 @@ impl ComparativeRunConfig {
     pub const fn latency_critical_mission(max_steps: u32, latency_ticks: u64) -> Self {
         Self {
             name: LATENCY_CRITICAL_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn multi_risk_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: MULTI_RISK_MISSION_NAME,
             max_steps,
             latency_ticks,
         }
@@ -198,7 +229,11 @@ impl fmt::Display for ComparativeRunError {
 impl Error for ComparativeRunError {}
 
 pub fn supported_comparative_run_names() -> &'static [&'static str] {
-    &[MANUAL_VS_AUTONOMY_RISK_NAME, LATENCY_CRITICAL_MISSION_NAME]
+    &[
+        MANUAL_VS_AUTONOMY_RISK_NAME,
+        LATENCY_CRITICAL_MISSION_NAME,
+        MULTI_RISK_MISSION_NAME,
+    ]
 }
 
 pub fn run_comparative(
@@ -207,6 +242,7 @@ pub fn run_comparative(
     match config.name {
         MANUAL_VS_AUTONOMY_RISK_NAME => Ok(run_manual_vs_autonomy_risk_with_config(config)),
         LATENCY_CRITICAL_MISSION_NAME => Ok(run_latency_critical_mission_with_config(config)),
+        MULTI_RISK_MISSION_NAME => Ok(run_multi_risk_mission_with_config(config)),
         other => Err(ComparativeRunError::UnsupportedComparativeRun(
             other.to_string(),
         )),
@@ -227,6 +263,14 @@ pub fn run_latency_critical_mission(max_steps: u32, latency_ticks: u64) -> Compa
         latency_ticks,
     ))
     .expect("latency-critical-mission is a supported comparative run")
+}
+
+pub fn run_multi_risk_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::multi_risk_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("multi-risk-mission is a supported comparative run")
 }
 
 fn run_manual_vs_autonomy_risk_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
@@ -428,6 +472,27 @@ fn run_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
 fn run_latency_critical_mission_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
     let manual = run_latency_critical_manual_branch(config.max_steps, config.latency_ticks);
     let autonomy = run_latency_critical_autonomy_branch(config.max_steps);
+    let outcome = comparative_outcome(&manual, &autonomy);
+    let status = if manual.replay_verified && autonomy.replay_verified {
+        ComparativeRunStatus::Passed
+    } else {
+        ComparativeRunStatus::Failed
+    };
+
+    ComparativeRunResult {
+        name: config.name.to_string(),
+        status,
+        max_steps: config.max_steps,
+        latency_ticks: config.latency_ticks,
+        manual,
+        autonomy,
+        outcome,
+    }
+}
+
+fn run_multi_risk_mission_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
+    let manual = run_multi_risk_manual_branch(config.max_steps);
+    let autonomy = run_multi_risk_autonomy_branch(config.max_steps);
     let outcome = comparative_outcome(&manual, &autonomy);
     let status = if manual.replay_verified && autonomy.replay_verified {
         ComparativeRunStatus::Passed
@@ -797,6 +862,362 @@ fn run_latency_critical_autonomy_branch(max_steps: u32) -> ComparativeBranchResu
     })
 }
 
+fn run_multi_risk_manual_branch(max_steps: u32) -> ComparativeBranchResult {
+    let initial_state = build_multi_worker_mining_world();
+    let objective = multi_risk_objective();
+    let policy = multi_risk_policy();
+    let mut state = initial_state.clone();
+    let mut telemetry = TelemetryState::default();
+    let telemetry_updates = multi_risk_telemetry_updates();
+    let mut applied_updates = vec![false; telemetry_updates.len()];
+    let mut log = EventLog::new();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_multi_risk_initial_plan(&mut log, initial_state.tick);
+
+    for _step_index in 0..max_steps {
+        if objective_satisfied(&state, &objective, MULTI_RISK_STORAGE_ID) {
+            stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+            break;
+        }
+
+        for update in apply_due_telemetry_updates(
+            &mut telemetry,
+            state.tick,
+            &telemetry_updates,
+            &mut applied_updates,
+        ) {
+            record_telemetry_updated(&mut log, state.tick, update);
+        }
+
+        let action = multi_risk_manual_action(&state);
+        match execute_action_with_risk_projected(
+            &state,
+            &mut log,
+            action.clone(),
+            multi_risk_assignment_id_for_action(&action),
+            &policy,
+            &telemetry,
+            multi_risk_task_proxy_action(&action),
+        ) {
+            Ok(next_state) => {
+                risk_assessments += 1;
+                state = next_state;
+            }
+            Err(RiskAwareExecutionError::Blocked) => {
+                risk_assessments += 1;
+                risk_blocks += 1;
+                stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                break;
+            }
+            Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                risk_assessments += 1;
+                stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                break;
+            }
+        }
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::ManualDelayed,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: telemetry_updates.len(),
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
+fn run_multi_risk_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    let initial_state = build_multi_worker_mining_world();
+    let objective = multi_risk_objective();
+    let goal = multi_risk_goal();
+    let policy = multi_risk_policy();
+    let mut state = initial_state.clone();
+    let mut telemetry = TelemetryState::default();
+    let telemetry_updates = multi_risk_telemetry_updates();
+    let mut applied_updates = vec![false; telemetry_updates.len()];
+    let mut log = EventLog::new();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut task_two_resource_mined = false;
+    let mut deposit_plan_recorded = false;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_multi_risk_initial_plan(&mut log, initial_state.tick);
+
+    for _step_index in 0..max_steps {
+        if objective_satisfied(&state, &objective, MULTI_RISK_STORAGE_ID) {
+            stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+            break;
+        }
+
+        for update in apply_due_telemetry_updates(
+            &mut telemetry,
+            state.tick,
+            &telemetry_updates,
+            &mut applied_updates,
+        ) {
+            record_telemetry_updated(&mut log, state.tick, update);
+        }
+
+        if let Some(action) = multi_risk_recovery_action(&state, &goal, &telemetry) {
+            match execute_action_with_risk_projected(
+                &state,
+                &mut log,
+                action.clone(),
+                multi_risk_assignment_id_for_action(&action),
+                &policy,
+                &telemetry,
+                multi_risk_task_proxy_action(&action),
+            ) {
+                Ok(next_state) => {
+                    risk_assessments += 1;
+                    state = next_state;
+                    continue;
+                }
+                Err(RiskAwareExecutionError::Blocked) => {
+                    risk_assessments += 1;
+                    risk_blocks += 1;
+                    stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                    break;
+                }
+                Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                    risk_assessments += 1;
+                    stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                    break;
+                }
+            }
+        }
+
+        if multi_risk_task_execution_completed(&state, MULTI_RISK_ASSIGNMENT_TWO_ID)
+            && !task_two_resource_mined
+        {
+            if let Some((assignment_id, action)) = schedule_action_for_assignment(
+                &state,
+                &mut log,
+                &multi_risk_task_two(),
+                &multi_risk_assignment_two(),
+            ) {
+                match execute_action_with_risk_projected(
+                    &state,
+                    &mut log,
+                    action,
+                    Some(assignment_id),
+                    &policy,
+                    &telemetry,
+                    None,
+                ) {
+                    Ok(next_state) => {
+                        risk_assessments += 1;
+                        task_two_resource_mined = state
+                            .workers
+                            .get(&MULTI_RISK_WORKER_TWO_ID)
+                            .and_then(|worker| worker.carried.as_ref())
+                            .is_none()
+                            && next_state
+                                .workers
+                                .get(&MULTI_RISK_WORKER_TWO_ID)
+                                .and_then(|worker| worker.carried.as_ref())
+                                .is_some();
+                        state = next_state;
+                        continue;
+                    }
+                    Err(RiskAwareExecutionError::Blocked) => {
+                        risk_assessments += 1;
+                        risk_blocks += 1;
+                        stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                        break;
+                    }
+                    Err(RiskAwareExecutionError::Policy)
+                    | Err(RiskAwareExecutionError::Reducer) => {
+                        risk_assessments += 1;
+                        stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if task_two_resource_mined
+            && state
+                .workers
+                .get(&MULTI_RISK_WORKER_TWO_ID)
+                .and_then(|worker| worker.carried.as_ref())
+                .is_some()
+        {
+            if !deposit_plan_recorded {
+                deposit_plan_recorded = true;
+                record_decision_emitted(&mut log, state.tick, multi_risk_decision_three());
+                record_task_created(&mut log, state.tick, multi_risk_task_three());
+                record_task_assigned(&mut log, state.tick, multi_risk_assignment_three());
+            }
+
+            if !state
+                .task_executions
+                .contains_key(&MULTI_RISK_ASSIGNMENT_THREE_ID)
+            {
+                let mission = evaluate_mission_goal(
+                    &state,
+                    &goal,
+                    mission_risk_from_telemetry(&telemetry),
+                    MissionExecutionDisposition::Clear,
+                );
+                let allocation = allocate_resources(
+                    &state,
+                    &mission,
+                    &multi_risk_workers(&state),
+                    &multi_risk_candidates(&state),
+                );
+                let projections = multi_risk_task_risk_projections();
+                let result = execute_controller_tick(
+                    &state,
+                    &mut log,
+                    ControllerExecutionInput {
+                        mission: &mission,
+                        risk: controller_risk_from_telemetry(&telemetry),
+                        allocation: &allocation,
+                        telemetry: &telemetry,
+                        policy: &policy,
+                        task_risk_projections: &projections,
+                    },
+                );
+                risk_assessments += result
+                    .outcomes
+                    .iter()
+                    .filter(|outcome| outcome.risk_assessment.is_some())
+                    .count();
+                risk_blocks += result
+                    .outcomes
+                    .iter()
+                    .filter(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
+                    .count();
+                state = result.final_state;
+                continue;
+            }
+
+            if multi_risk_task_execution_completed(&state, MULTI_RISK_ASSIGNMENT_THREE_ID) {
+                if let Some((assignment_id, action)) = schedule_action_for_assignment(
+                    &state,
+                    &mut log,
+                    &multi_risk_task_three(),
+                    &multi_risk_assignment_three(),
+                ) {
+                    match execute_action_with_risk_projected(
+                        &state,
+                        &mut log,
+                        action,
+                        Some(assignment_id),
+                        &policy,
+                        &telemetry,
+                        None,
+                    ) {
+                        Ok(next_state) => {
+                            risk_assessments += 1;
+                            state = next_state;
+                            continue;
+                        }
+                        Err(RiskAwareExecutionError::Blocked) => {
+                            risk_assessments += 1;
+                            risk_blocks += 1;
+                            stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                            break;
+                        }
+                        Err(RiskAwareExecutionError::Policy)
+                        | Err(RiskAwareExecutionError::Reducer) => {
+                            risk_assessments += 1;
+                            stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        let mission = evaluate_mission_goal(
+            &state,
+            &goal,
+            mission_risk_from_telemetry(&telemetry),
+            MissionExecutionDisposition::Clear,
+        );
+        let allocation = allocate_resources(
+            &state,
+            &mission,
+            &multi_risk_workers(&state),
+            &multi_risk_candidates(&state),
+        );
+        let projections = multi_risk_task_risk_projections();
+        let result = execute_controller_tick(
+            &state,
+            &mut log,
+            ControllerExecutionInput {
+                mission: &mission,
+                risk: controller_risk_from_telemetry(&telemetry),
+                allocation: &allocation,
+                telemetry: &telemetry,
+                policy: &policy,
+                task_risk_projections: &projections,
+            },
+        );
+        risk_assessments += result
+            .outcomes
+            .iter()
+            .filter(|outcome| outcome.risk_assessment.is_some())
+            .count();
+        risk_blocks += result
+            .outcomes
+            .iter()
+            .filter(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
+            .count();
+
+        if result
+            .outcomes
+            .iter()
+            .any(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
+        {
+            stop_reason = ComparativeBranchStopReason::RiskBlocked;
+            state = result.final_state;
+            break;
+        }
+        if result.outcomes.iter().any(|outcome| {
+            matches!(
+                outcome.status,
+                ControllerExecutionStatus::PolicyRejected(_)
+                    | ControllerExecutionStatus::ReducerRejected(_)
+            )
+        }) {
+            stop_reason = ComparativeBranchStopReason::VerificationFailed;
+            state = result.final_state;
+            break;
+        }
+
+        state = result.final_state;
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: telemetry_updates.len(),
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RiskAwareExecutionError {
     Blocked,
@@ -812,11 +1233,27 @@ fn execute_action_with_risk(
     policy: &ActionPolicy,
     telemetry: &TelemetryState,
 ) -> Result<WorldState, RiskAwareExecutionError> {
-    let gate = gate_task_execution_risk(
+    execute_action_with_risk_projected(
+        state,
+        log,
+        action.clone(),
+        assignment_id,
+        policy,
         telemetry,
-        &action,
-        latency_critical_task_proxy_action(&action).as_ref(),
-    );
+        latency_critical_task_proxy_action(&action),
+    )
+}
+
+fn execute_action_with_risk_projected(
+    state: &WorldState,
+    log: &mut EventLog,
+    action: WorkerAction,
+    assignment_id: Option<AssignmentId>,
+    policy: &ActionPolicy,
+    telemetry: &TelemetryState,
+    projected_action: Option<WorkerAction>,
+) -> Result<WorldState, RiskAwareExecutionError> {
+    let gate = gate_task_execution_risk(telemetry, &action, projected_action.as_ref());
     let assessment = match gate {
         TaskExecutionRiskGate::Allowed { assessment } => assessment,
         TaskExecutionRiskGate::Blocked { assessment } => {
@@ -1209,6 +1646,391 @@ fn latency_critical_assignment_three() -> Assignment {
     }
 }
 
+fn multi_risk_objective() -> Objective {
+    Objective {
+        id: MULTI_RISK_OBJECTIVE_ID,
+        kind: ObjectiveKind::MaintainStockpile {
+            resource: ResourceKind::Iron,
+            minimum: MULTI_RISK_OBJECTIVE_MINIMUM,
+        },
+    }
+}
+
+fn multi_risk_goal() -> MissionGoal {
+    MissionGoal {
+        id: MULTI_RISK_OBJECTIVE_ID,
+        name: "multi-risk-mission",
+        kind: MissionGoalKind::MaintainStockpile {
+            storage_id: MULTI_RISK_STORAGE_ID,
+            resource: ResourceKind::Iron,
+            target_quantity: MULTI_RISK_OBJECTIVE_MINIMUM,
+        },
+        safety: MissionSafetyPriority::CautionAllowed,
+        continuation: MissionContinuationCondition::WhileFeasible,
+        required_worker_role: WorkerRole::Miner,
+    }
+}
+
+fn multi_risk_policy() -> ActionPolicy {
+    ActionPolicy {
+        min_battery_reserve: Some(Quantity::ZERO),
+        allow_disable_worker: false,
+        allow_repair_worker: false,
+        max_mine_quantity: Some(MULTI_RISK_MINE_QUANTITY),
+    }
+}
+
+fn multi_risk_telemetry_updates() -> Vec<TelemetryUpdate> {
+    vec![
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(2),
+            value: TerrainStability::Unsafe,
+        },
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(3),
+            value: TerrainStability::Stable,
+        },
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(5),
+            value: TerrainStability::Unsafe,
+        },
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(6),
+            value: TerrainStability::Stable,
+        },
+    ]
+}
+
+fn record_multi_risk_initial_plan(log: &mut EventLog, tick: Tick) {
+    for decision in [multi_risk_decision_one(), multi_risk_decision_two()] {
+        record_decision_emitted(log, tick, decision);
+    }
+    for task in [multi_risk_task_one(), multi_risk_task_two()] {
+        record_task_created(log, tick, task);
+    }
+    for assignment in [multi_risk_assignment_one(), multi_risk_assignment_two()] {
+        record_task_assigned(log, tick, assignment);
+    }
+}
+
+fn multi_risk_manual_action(state: &WorldState) -> WorkerAction {
+    if state
+        .task_executions
+        .get(&MULTI_RISK_ASSIGNMENT_ONE_ID)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::InProgress)
+    {
+        WorkerAction::ProgressTask {
+            assignment_id: MULTI_RISK_ASSIGNMENT_ONE_ID,
+            worker_id: MULTI_RISK_WORKER_ONE_ID,
+        }
+    } else if state
+        .task_executions
+        .contains_key(&MULTI_RISK_ASSIGNMENT_ONE_ID)
+    {
+        WorkerAction::Wait {
+            worker_id: MULTI_RISK_WORKER_ONE_ID,
+        }
+    } else {
+        WorkerAction::StartTask {
+            task_id: MULTI_RISK_TASK_ONE_ID,
+            assignment_id: MULTI_RISK_ASSIGNMENT_ONE_ID,
+            worker_id: MULTI_RISK_WORKER_ONE_ID,
+            required_duration: TaskDuration::new(3),
+        }
+    }
+}
+
+fn multi_risk_recovery_action(
+    state: &WorldState,
+    goal: &MissionGoal,
+    telemetry: &TelemetryState,
+) -> Option<WorkerAction> {
+    if controller_risk_from_telemetry(telemetry) == ControllerRiskState::Unsafe {
+        return None;
+    }
+
+    let assignment_id = MULTI_RISK_ASSIGNMENT_TWO_ID;
+    if !state
+        .task_executions
+        .get(&assignment_id)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::Interrupted)
+    {
+        return None;
+    }
+    let mission = evaluate_mission_goal(
+        state,
+        goal,
+        mission_risk_from_telemetry(telemetry),
+        MissionExecutionDisposition::Clear,
+    );
+    let allocation = allocate_resources(
+        state,
+        &mission,
+        &multi_risk_workers(state),
+        &multi_risk_candidates(state),
+    );
+    let recovery = evaluate_task_recovery(
+        state,
+        &mission,
+        TaskRecoveryRiskState::Safe,
+        &allocation,
+        assignment_id,
+        TaskRecoveryMode::PreserveProgress,
+    );
+
+    task_recovery_decision_to_action(&recovery)
+}
+
+fn multi_risk_workers(state: &WorldState) -> Vec<AllocationWorker> {
+    let interrupted_workers = state
+        .task_executions
+        .values()
+        .filter(|execution| execution.status == TaskExecutionStatus::Interrupted)
+        .map(|execution| execution.worker_id)
+        .collect::<Vec<_>>();
+
+    state
+        .workers
+        .values()
+        .map(|worker| AllocationWorker {
+            worker_id: worker.id,
+            role: worker.role,
+            status: if worker.status != WorkerStatus::Active
+                || interrupted_workers.contains(&worker.id)
+            {
+                AllocationWorkerStatus::Blocked
+            } else {
+                AllocationWorkerStatus::Available
+            },
+        })
+        .collect()
+}
+
+fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
+    let assignment_one_active = state
+        .task_executions
+        .get(&MULTI_RISK_ASSIGNMENT_ONE_ID)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::InProgress);
+    let worker_two_carrying = state
+        .workers
+        .get(&MULTI_RISK_WORKER_TWO_ID)
+        .and_then(|worker| worker.carried.as_ref())
+        .is_some();
+
+    vec![
+        AllocationCandidateTask {
+            assignment_id: MULTI_RISK_ASSIGNMENT_ONE_ID,
+            task: multi_risk_task_one(),
+            required_worker_role: WorkerRole::Miner,
+            priority: AllocationTaskPriority::Primary,
+            blocked: state
+                .task_executions
+                .contains_key(&MULTI_RISK_ASSIGNMENT_ONE_ID),
+            unsafe_to_allocate: false,
+        },
+        AllocationCandidateTask {
+            assignment_id: MULTI_RISK_ASSIGNMENT_TWO_ID,
+            task: multi_risk_task_two(),
+            required_worker_role: WorkerRole::Miner,
+            priority: AllocationTaskPriority::Secondary,
+            blocked: assignment_one_active
+                || state
+                    .task_executions
+                    .contains_key(&MULTI_RISK_ASSIGNMENT_TWO_ID),
+            unsafe_to_allocate: false,
+        },
+        AllocationCandidateTask {
+            assignment_id: MULTI_RISK_ASSIGNMENT_THREE_ID,
+            task: multi_risk_task_three(),
+            required_worker_role: WorkerRole::Miner,
+            priority: AllocationTaskPriority::Secondary,
+            blocked: !worker_two_carrying
+                || state
+                    .task_executions
+                    .contains_key(&MULTI_RISK_ASSIGNMENT_THREE_ID),
+            unsafe_to_allocate: false,
+        },
+    ]
+}
+
+fn multi_risk_task_risk_projections() -> Vec<TaskRiskProjection> {
+    vec![
+        TaskRiskProjection {
+            assignment_id: MULTI_RISK_ASSIGNMENT_ONE_ID,
+            projected_action: task_risk_proxy_action(
+                MULTI_RISK_WORKER_ONE_ID,
+                &multi_risk_task_one(),
+            ),
+        },
+        TaskRiskProjection {
+            assignment_id: MULTI_RISK_ASSIGNMENT_TWO_ID,
+            projected_action: task_risk_proxy_action(
+                MULTI_RISK_WORKER_TWO_ID,
+                &multi_risk_task_two(),
+            ),
+        },
+        TaskRiskProjection {
+            assignment_id: MULTI_RISK_ASSIGNMENT_THREE_ID,
+            projected_action: task_risk_proxy_action(
+                MULTI_RISK_WORKER_TWO_ID,
+                &multi_risk_task_three(),
+            ),
+        },
+    ]
+}
+
+fn multi_risk_assignment_id_for_action(action: &WorkerAction) -> Option<AssignmentId> {
+    match action {
+        WorkerAction::StartTask { assignment_id, .. }
+        | WorkerAction::ProgressTask { assignment_id, .. }
+        | WorkerAction::ResumeTask { assignment_id, .. }
+        | WorkerAction::InterruptTask { assignment_id, .. }
+        | WorkerAction::AbortTask { assignment_id, .. } => Some(*assignment_id),
+        WorkerAction::Move { .. }
+        | WorkerAction::Mine { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. } => None,
+    }
+}
+
+fn multi_risk_task_proxy_action(action: &WorkerAction) -> Option<WorkerAction> {
+    match action {
+        WorkerAction::StartTask {
+            assignment_id,
+            worker_id,
+            ..
+        }
+        | WorkerAction::ProgressTask {
+            assignment_id,
+            worker_id,
+        }
+        | WorkerAction::ResumeTask {
+            assignment_id,
+            worker_id,
+        } => multi_risk_task_for_assignment(*assignment_id)
+            .map(|task| task_risk_proxy_action(*worker_id, &task)),
+        WorkerAction::Move { .. }
+        | WorkerAction::Mine { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. }
+        | WorkerAction::InterruptTask { .. }
+        | WorkerAction::AbortTask { .. } => None,
+    }
+}
+
+fn multi_risk_task_execution_completed(state: &WorldState, assignment_id: AssignmentId) -> bool {
+    state
+        .task_executions
+        .get(&assignment_id)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::Completed)
+}
+
+fn multi_risk_task_for_assignment(assignment_id: AssignmentId) -> Option<Task> {
+    match assignment_id {
+        MULTI_RISK_ASSIGNMENT_ONE_ID => Some(multi_risk_task_one()),
+        MULTI_RISK_ASSIGNMENT_TWO_ID => Some(multi_risk_task_two()),
+        MULTI_RISK_ASSIGNMENT_THREE_ID => Some(multi_risk_task_three()),
+        _ => None,
+    }
+}
+
+fn multi_risk_decision_one() -> Decision {
+    Decision {
+        id: MULTI_RISK_DECISION_ONE_ID,
+        objective_id: MULTI_RISK_OBJECTIVE_ID,
+        kind: DecisionKind::CreateTask {
+            task_id: MULTI_RISK_TASK_ONE_ID,
+        },
+    }
+}
+
+fn multi_risk_decision_two() -> Decision {
+    Decision {
+        id: MULTI_RISK_DECISION_TWO_ID,
+        objective_id: MULTI_RISK_OBJECTIVE_ID,
+        kind: DecisionKind::CreateTask {
+            task_id: MULTI_RISK_TASK_TWO_ID,
+        },
+    }
+}
+
+fn multi_risk_decision_three() -> Decision {
+    Decision {
+        id: MULTI_RISK_DECISION_THREE_ID,
+        objective_id: MULTI_RISK_OBJECTIVE_ID,
+        kind: DecisionKind::CreateTask {
+            task_id: MULTI_RISK_TASK_THREE_ID,
+        },
+    }
+}
+
+fn multi_risk_task_one() -> Task {
+    Task {
+        id: MULTI_RISK_TASK_ONE_ID,
+        objective_id: MULTI_RISK_OBJECTIVE_ID,
+        decision_id: Some(MULTI_RISK_DECISION_ONE_ID),
+        kind: TaskKind::MineResource {
+            resource: ResourceKind::Iron,
+            quantity: MULTI_RISK_MINE_QUANTITY,
+            node_id: MULTI_RISK_NODE_ONE_ID,
+        },
+    }
+}
+
+fn multi_risk_task_two() -> Task {
+    Task {
+        id: MULTI_RISK_TASK_TWO_ID,
+        objective_id: MULTI_RISK_OBJECTIVE_ID,
+        decision_id: Some(MULTI_RISK_DECISION_TWO_ID),
+        kind: TaskKind::MineResource {
+            resource: ResourceKind::Iron,
+            quantity: MULTI_RISK_MINE_QUANTITY,
+            node_id: MULTI_RISK_NODE_TWO_ID,
+        },
+    }
+}
+
+fn multi_risk_task_three() -> Task {
+    Task {
+        id: MULTI_RISK_TASK_THREE_ID,
+        objective_id: MULTI_RISK_OBJECTIVE_ID,
+        decision_id: Some(MULTI_RISK_DECISION_THREE_ID),
+        kind: TaskKind::DepositResource {
+            storage_id: MULTI_RISK_STORAGE_ID,
+        },
+    }
+}
+
+fn multi_risk_assignment_one() -> Assignment {
+    Assignment {
+        id: MULTI_RISK_ASSIGNMENT_ONE_ID,
+        task_id: MULTI_RISK_TASK_ONE_ID,
+        worker_id: MULTI_RISK_WORKER_ONE_ID,
+    }
+}
+
+fn multi_risk_assignment_two() -> Assignment {
+    Assignment {
+        id: MULTI_RISK_ASSIGNMENT_TWO_ID,
+        task_id: MULTI_RISK_TASK_TWO_ID,
+        worker_id: MULTI_RISK_WORKER_TWO_ID,
+    }
+}
+
+fn multi_risk_assignment_three() -> Assignment {
+    Assignment {
+        id: MULTI_RISK_ASSIGNMENT_THREE_ID,
+        task_id: MULTI_RISK_TASK_THREE_ID,
+        worker_id: MULTI_RISK_WORKER_TWO_ID,
+    }
+}
+
 struct BranchFinishInput {
     control_mode: ControlMode,
     initial_state: WorldState,
@@ -1344,11 +2166,17 @@ fn autonomy_actions() -> Vec<WorkerAction> {
 mod tests {
     use super::{
         run_comparative, run_latency_critical_mission, run_manual_vs_autonomy_risk,
-        supported_comparative_run_names, ComparativeBranchStopReason, ComparativeOutcome,
-        ComparativeRunConfig, ComparativeRunError, LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
-        LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
+        run_multi_risk_mission, supported_comparative_run_names, ComparativeBranchStopReason,
+        ComparativeOutcome, ComparativeRunConfig, ComparativeRunError,
+        LATENCY_CRITICAL_ASSIGNMENT_ONE_ID, LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
+        MULTI_RISK_ASSIGNMENT_ONE_ID, MULTI_RISK_ASSIGNMENT_THREE_ID, MULTI_RISK_ASSIGNMENT_TWO_ID,
     };
-    use crate::{event_log::EventKind, replay::replay_events, validate_scenario_against_manifest};
+    use crate::{
+        event_log::EventKind,
+        replay::replay_events,
+        telemetry::{TelemetryUpdate, TerrainStability},
+        validate_scenario_against_manifest,
+    };
     use autonomy_core::{Quantity, StorageId};
     use autonomy_sim::{ResourceKind, TaskExecutionStatus, WorkerAction};
 
@@ -1356,7 +2184,11 @@ mod tests {
     fn comparative_registry_contains_manual_vs_autonomy_risk() {
         assert_eq!(
             supported_comparative_run_names(),
-            &["manual-vs-autonomy-risk", "latency-critical-mission"]
+            &[
+                "manual-vs-autonomy-risk",
+                "latency-critical-mission",
+                "multi-risk-mission"
+            ]
         );
     }
 
@@ -1614,5 +2446,179 @@ mod tests {
 
         assert_eq!(result.manual.capsule_fingerprint, "fp:3b120b03ec54f7c9");
         assert_eq!(result.autonomy.capsule_fingerprint, "fp:a8b72a2c8847ca6a");
+    }
+
+    #[test]
+    fn multi_risk_mission_handles_multiple_risk_events_in_order() {
+        let result = run_multi_risk_mission(14, 3);
+
+        let updates = result
+            .autonomy
+            .events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TelemetryUpdated {
+                    update: TelemetryUpdate::TerrainStability { tick: _, value },
+                } => Some(*value),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            updates,
+            vec![
+                TerrainStability::Unsafe,
+                TerrainStability::Stable,
+                TerrainStability::Unsafe,
+                TerrainStability::Stable,
+            ]
+        );
+        assert_eq!(result.autonomy.telemetry_updates, 4);
+    }
+
+    #[test]
+    fn multi_risk_first_shift_interrupts_unsafe_active_work() {
+        let result = run_multi_risk_mission(14, 3);
+
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::InterruptTask {
+                    assignment_id: MULTI_RISK_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .task_executions
+                .get(&MULTI_RISK_ASSIGNMENT_ONE_ID)
+                .expect("first assignment should exist")
+                .status,
+            TaskExecutionStatus::Interrupted
+        );
+    }
+
+    #[test]
+    fn multi_risk_later_shift_recovers_and_continues_safe_progress() {
+        let result = run_multi_risk_mission(14, 3);
+
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::InterruptTask {
+                    assignment_id: MULTI_RISK_ASSIGNMENT_TWO_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::ResumeTask {
+                    assignment_id: MULTI_RISK_ASSIGNMENT_TWO_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .task_executions
+                .get(&MULTI_RISK_ASSIGNMENT_TWO_ID)
+                .expect("second assignment should exist")
+                .status,
+            TaskExecutionStatus::Completed
+        );
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .task_executions
+                .get(&MULTI_RISK_ASSIGNMENT_THREE_ID)
+                .expect("deposit assignment should exist")
+                .status,
+            TaskExecutionStatus::Completed
+        );
+        assert!(result.autonomy.objective_satisfied);
+    }
+
+    #[test]
+    fn multi_risk_manual_branch_is_risk_blocked_before_reducer_mutation() {
+        let result = run_multi_risk_mission(14, 3);
+
+        assert_eq!(
+            result.manual.stop_reason,
+            ComparativeBranchStopReason::RiskBlocked
+        );
+        assert_eq!(result.manual.risk_blocks, 1);
+        assert!(result
+            .manual
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::RiskBlockedAction { .. })));
+        assert!(!result
+            .manual
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::ActionRejected { .. })));
+        assert_eq!(
+            result
+                .manual
+                .final_state
+                .task_executions
+                .get(&MULTI_RISK_ASSIGNMENT_ONE_ID)
+                .expect("manual task should remain active")
+                .status,
+            TaskExecutionStatus::InProgress
+        );
+    }
+
+    #[test]
+    fn multi_risk_policy_and_reducer_failures_remain_distinct_from_risk_block() {
+        let result = run_multi_risk_mission(14, 3);
+
+        assert_eq!(result.autonomy.risk_blocks, 0);
+        assert!(!result
+            .autonomy
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::PolicyRejected { .. })));
+        assert!(!result
+            .autonomy
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::ActionRejected { .. })));
+        assert!(result
+            .manual
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::RiskBlockedAction { .. })));
+    }
+
+    #[test]
+    fn multi_risk_objective_safety_and_fingerprints_are_deterministic() {
+        let first = run_multi_risk_mission(14, 3);
+        let second = run_multi_risk_mission(14, 3);
+
+        assert_eq!(first, second);
+        assert_eq!(first.outcome, ComparativeOutcome::AutonomyAvoidedRisk);
+        assert!(!first.manual.objective_satisfied);
+        assert!(first.autonomy.objective_satisfied);
+        assert!(first.manual.replay_verified);
+        assert!(first.autonomy.replay_verified);
+        assert_eq!(first.manual.capsule_fingerprint, "fp:cae2db2087ff7354");
+        assert_eq!(first.autonomy.capsule_fingerprint, "fp:46853f8a047edb8e");
+        assert_eq!(
+            replay_events(&first.autonomy.initial_state, &first.autonomy.events)
+                .expect("autonomy replay should work"),
+            first.autonomy.final_state
+        );
     }
 }

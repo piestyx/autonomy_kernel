@@ -144,6 +144,7 @@ cargo run -q -p autonomy-cli -- list-risk-runs
 cargo run -q -p autonomy-cli -- run-risk risk-shift-mining 10
 cargo run -q -p autonomy-cli -- list-comparative-runs
 cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
+cargo run -q -p autonomy-cli -- run-comparative multi-risk-mission 14 3
 cargo run -q -p autonomy-cli -- list-proposal-runs
 cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
 cargo run -q -p autonomy-cli -- list-multi-asset-runs

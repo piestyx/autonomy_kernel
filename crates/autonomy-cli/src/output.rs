@@ -521,8 +521,12 @@ mod tests {
     #[test]
     fn comparative_run_list_output_is_stable() {
         assert_eq!(
-            render_comparative_run_list(&["manual-vs-autonomy-risk", "latency-critical-mission"]),
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n"
+            render_comparative_run_list(&[
+                "manual-vs-autonomy-risk",
+                "latency-critical-mission",
+                "multi-risk-mission",
+            ]),
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n"
         );
     }
 
