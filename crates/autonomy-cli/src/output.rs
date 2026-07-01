@@ -521,8 +521,8 @@ mod tests {
     #[test]
     fn comparative_run_list_output_is_stable() {
         assert_eq!(
-            render_comparative_run_list(&["manual-vs-autonomy-risk"]),
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n"
+            render_comparative_run_list(&["manual-vs-autonomy-risk", "latency-critical-mission"]),
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n"
         );
     }
 
@@ -579,13 +579,19 @@ mod tests {
                     primary_command: "ignored",
                 },
                 autonomy_replay::RunCatalogEntry {
+                    name: "latency-critical-mission",
+                    kind: autonomy_replay::RunKind::Comparative,
+                    purpose: "ignored",
+                    primary_command: "ignored",
+                },
+                autonomy_replay::RunCatalogEntry {
                     name: "latency-risk-demo",
                     kind: autonomy_replay::RunKind::DemoReport,
                     purpose: "ignored",
                     primary_command: "ignored",
                 },
             ]),
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- multi-asset multi-worker-mining\n- comparative latency-critical-mission\n- demo-report latency-risk-demo\n"
         );
     }
 

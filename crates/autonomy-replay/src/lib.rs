@@ -38,9 +38,10 @@ pub use command_latency::{
     LatencyRunError, LatencyRunResult, LatencyRunStatus, LatencyRunStopReason, OperatorCommand,
 };
 pub use comparative_run::{
-    run_comparative, run_manual_vs_autonomy_risk, supported_comparative_run_names,
-    ComparativeBranchResult, ComparativeBranchStopReason, ComparativeOutcome, ComparativeRunConfig,
-    ComparativeRunError, ComparativeRunResult, ComparativeRunStatus, ControlMode,
+    run_comparative, run_latency_critical_mission, run_manual_vs_autonomy_risk,
+    supported_comparative_run_names, ComparativeBranchResult, ComparativeBranchStopReason,
+    ComparativeOutcome, ComparativeRunConfig, ComparativeRunError, ComparativeRunResult,
+    ComparativeRunStatus, ControlMode,
 };
 pub use continuous_run::{
     continuous_run_capsule, run_continuous, run_continuous_mining, supported_continuous_run_names,

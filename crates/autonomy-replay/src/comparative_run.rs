@@ -1,29 +1,59 @@
 use std::error::Error;
 use std::fmt;
 
-use autonomy_core::{ObjectiveId, Quantity, Tick};
+use autonomy_core::{
+    AssignmentId, DecisionId, ObjectiveId, Quantity, ResourceNodeId, StorageId, TaskId, Tick,
+    WorkerId,
+};
 use autonomy_sim::{
-    build_mining_bootstrap_world, objective_satisfied, ActionPolicy, Objective, ObjectiveKind,
-    ResourceKind, WorkerAction, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
-    MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
+    allocate_resources, build_mining_bootstrap_world, control_decision_to_action,
+    evaluate_mission_goal, objective_satisfied, replan_for_risk_shift, schedule_next_action,
+    ActionPolicy, AllocationCandidateTask, AllocationTaskPriority, AllocationWorker,
+    AllocationWorkerStatus, Assignment, ControllerRiskState, Decision, DecisionKind,
+    MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
+    MissionGoalStatus, MissionRiskLevel, MissionSafetyPriority, Objective, ObjectiveKind,
+    ResourceKind, RiskReplanningInput, ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus,
+    TaskKind, WorkerAction, WorkerRole, WorkerStatus, WorldState,
+    MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID,
+    MINING_BOOTSTRAP_WORKER_ID,
 };
 
 use crate::{
     command_latency::{CommandSource, DelayedCommand, DelayedCommandQueue, OperatorCommand},
     event_log::{
         record_action_with_policy, record_command_applied, record_command_submitted,
-        record_objective_accepted, record_risk_assessed, record_risk_blocked_action,
-        record_telemetry_updated, EventEnvelope, EventLog,
+        record_decision_emitted, record_objective_accepted, record_risk_assessed,
+        record_risk_blocked_action, record_task_assigned, record_task_created,
+        record_telemetry_updated, EventEnvelope, EventKind, EventLog, ExecutionError,
     },
-    risk::{assess_action_risk, RiskLevel},
+    multi_asset_run::build_multi_worker_mining_world,
+    risk::{assess_action_risk, RiskAssessment, RiskLevel},
     run_capsule::build_run_capsule,
     telemetry::{apply_due_telemetry_updates, TelemetryState, TelemetryUpdate, TerrainStability},
     verification::verify_replay,
 };
 
 const MANUAL_VS_AUTONOMY_RISK_NAME: &str = "manual-vs-autonomy-risk";
+const LATENCY_CRITICAL_MISSION_NAME: &str = "latency-critical-mission";
 const COMPARATIVE_OBJECTIVE_ID: ObjectiveId = ObjectiveId(130);
 const COMPARATIVE_OBJECTIVE_MINIMUM: Quantity = Quantity(20);
+const LATENCY_CRITICAL_OBJECTIVE_ID: ObjectiveId = ObjectiveId(530);
+const LATENCY_CRITICAL_OBJECTIVE_MINIMUM: Quantity = Quantity(10);
+const LATENCY_CRITICAL_DECISION_ONE_ID: DecisionId = DecisionId(531);
+const LATENCY_CRITICAL_DECISION_TWO_ID: DecisionId = DecisionId(532);
+const LATENCY_CRITICAL_DECISION_THREE_ID: DecisionId = DecisionId(533);
+const LATENCY_CRITICAL_TASK_ONE_ID: TaskId = TaskId(531);
+const LATENCY_CRITICAL_TASK_TWO_ID: TaskId = TaskId(532);
+const LATENCY_CRITICAL_TASK_THREE_ID: TaskId = TaskId(533);
+const LATENCY_CRITICAL_ASSIGNMENT_ONE_ID: AssignmentId = AssignmentId(531);
+const LATENCY_CRITICAL_ASSIGNMENT_TWO_ID: AssignmentId = AssignmentId(532);
+const LATENCY_CRITICAL_ASSIGNMENT_THREE_ID: AssignmentId = AssignmentId(533);
+const LATENCY_CRITICAL_WORKER_ONE_ID: WorkerId = WorkerId(1);
+const LATENCY_CRITICAL_WORKER_TWO_ID: WorkerId = WorkerId(2);
+const LATENCY_CRITICAL_NODE_ONE_ID: ResourceNodeId = ResourceNodeId(1);
+const LATENCY_CRITICAL_NODE_TWO_ID: ResourceNodeId = ResourceNodeId(2);
+const LATENCY_CRITICAL_STORAGE_ID: StorageId = StorageId(1);
+const LATENCY_CRITICAL_MINE_QUANTITY: Quantity = Quantity(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlMode {
@@ -51,6 +81,14 @@ impl ComparativeRunConfig {
     pub const fn manual_vs_autonomy_risk(max_steps: u32, latency_ticks: u64) -> Self {
         Self {
             name: MANUAL_VS_AUTONOMY_RISK_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn latency_critical_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: LATENCY_CRITICAL_MISSION_NAME,
             max_steps,
             latency_ticks,
         }
@@ -160,7 +198,7 @@ impl fmt::Display for ComparativeRunError {
 impl Error for ComparativeRunError {}
 
 pub fn supported_comparative_run_names() -> &'static [&'static str] {
-    &[MANUAL_VS_AUTONOMY_RISK_NAME]
+    &[MANUAL_VS_AUTONOMY_RISK_NAME, LATENCY_CRITICAL_MISSION_NAME]
 }
 
 pub fn run_comparative(
@@ -168,6 +206,7 @@ pub fn run_comparative(
 ) -> Result<ComparativeRunResult, ComparativeRunError> {
     match config.name {
         MANUAL_VS_AUTONOMY_RISK_NAME => Ok(run_manual_vs_autonomy_risk_with_config(config)),
+        LATENCY_CRITICAL_MISSION_NAME => Ok(run_latency_critical_mission_with_config(config)),
         other => Err(ComparativeRunError::UnsupportedComparativeRun(
             other.to_string(),
         )),
@@ -180,6 +219,14 @@ pub fn run_manual_vs_autonomy_risk(max_steps: u32, latency_ticks: u64) -> Compar
         latency_ticks,
     ))
     .expect("manual-vs-autonomy-risk is a supported comparative run")
+}
+
+pub fn run_latency_critical_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::latency_critical_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("latency-critical-mission is a supported comparative run")
 }
 
 fn run_manual_vs_autonomy_risk_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
@@ -378,6 +425,786 @@ fn run_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
     })
 }
 
+fn run_latency_critical_mission_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
+    let manual = run_latency_critical_manual_branch(config.max_steps, config.latency_ticks);
+    let autonomy = run_latency_critical_autonomy_branch(config.max_steps);
+    let outcome = comparative_outcome(&manual, &autonomy);
+    let status = if manual.replay_verified && autonomy.replay_verified {
+        ComparativeRunStatus::Passed
+    } else {
+        ComparativeRunStatus::Failed
+    };
+
+    ComparativeRunResult {
+        name: config.name.to_string(),
+        status,
+        max_steps: config.max_steps,
+        latency_ticks: config.latency_ticks,
+        manual,
+        autonomy,
+        outcome,
+    }
+}
+
+fn run_latency_critical_manual_branch(
+    max_steps: u32,
+    latency_ticks: u64,
+) -> ComparativeBranchResult {
+    let initial_state = build_multi_worker_mining_world();
+    let objective = latency_critical_objective();
+    let policy = latency_critical_policy();
+    let mut state = initial_state.clone();
+    let mut telemetry = TelemetryState::default();
+    let telemetry_updates = latency_critical_telemetry_updates();
+    let mut applied_updates = vec![false; telemetry_updates.len()];
+    let mut log = EventLog::new();
+    let mut queue = DelayedCommandQueue::new();
+    let mut commands_submitted = 0usize;
+    let mut commands_applied = 0usize;
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut mitigation_submitted = false;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_latency_critical_initial_plan(&mut log, initial_state.tick);
+
+    for _step_index in 0..max_steps {
+        if objective_satisfied(&state, &objective, LATENCY_CRITICAL_STORAGE_ID) {
+            stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+            break;
+        }
+
+        for update in apply_due_telemetry_updates(
+            &mut telemetry,
+            state.tick,
+            &telemetry_updates,
+            &mut applied_updates,
+        ) {
+            record_telemetry_updated(&mut log, state.tick, update);
+        }
+
+        if !mitigation_submitted && telemetry.terrain_stability == TerrainStability::Unsafe {
+            mitigation_submitted = true;
+            for command in latency_critical_manual_commands() {
+                let id = queue.submit(
+                    state.tick,
+                    latency_ticks,
+                    CommandSource::ScriptedOperator,
+                    command.clone(),
+                );
+                commands_submitted += 1;
+                record_command_submitted(
+                    &mut log,
+                    state.tick,
+                    DelayedCommand {
+                        id,
+                        submitted_at_tick: state.tick,
+                        eligible_at_tick: Tick::new(
+                            state
+                                .tick
+                                .value()
+                                .checked_add(latency_ticks)
+                                .expect("latency-critical eligible tick overflow"),
+                        ),
+                        source: CommandSource::ScriptedOperator,
+                        command,
+                    },
+                );
+            }
+        }
+
+        let eligible = queue.eligible_at_or_before(state.tick);
+        if let Some(command) = eligible.into_iter().next() {
+            record_command_applied(&mut log, state.tick, command.clone());
+            queue.mark_applied(command.id);
+            commands_applied += 1;
+
+            match command.command {
+                OperatorCommand::Action(action) => {
+                    match execute_action_with_risk(
+                        &state,
+                        &mut log,
+                        action.clone(),
+                        latency_critical_assignment_id_for_action(&action),
+                        &policy,
+                        &telemetry,
+                    ) {
+                        Ok(next_state) => {
+                            risk_assessments += 1;
+                            state = next_state;
+                            continue;
+                        }
+                        Err(RiskAwareExecutionError::Blocked) => {
+                            risk_assessments += 1;
+                            risk_blocks += 1;
+                            stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                            break;
+                        }
+                        Err(RiskAwareExecutionError::Policy) => {
+                            risk_assessments += 1;
+                            stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                            break;
+                        }
+                        Err(RiskAwareExecutionError::Reducer) => {
+                            risk_assessments += 1;
+                            stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                            break;
+                        }
+                    }
+                }
+                OperatorCommand::Stop => break,
+            }
+        }
+
+        let action = latency_critical_manual_fallback_action(&state);
+        match execute_action_with_risk(
+            &state,
+            &mut log,
+            action.clone(),
+            latency_critical_assignment_id_for_action(&action),
+            &policy,
+            &telemetry,
+        ) {
+            Ok(next_state) => {
+                risk_assessments += 1;
+                state = next_state;
+            }
+            Err(RiskAwareExecutionError::Blocked) => {
+                risk_assessments += 1;
+                risk_blocks += 1;
+                stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                break;
+            }
+            Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                risk_assessments += 1;
+                stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                break;
+            }
+        }
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::ManualDelayed,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: telemetry_updates.len(),
+        risk_assessments,
+        risk_blocks,
+        commands_submitted,
+        commands_applied,
+        stop_reason,
+    })
+}
+
+fn run_latency_critical_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    let initial_state = build_multi_worker_mining_world();
+    let objective = latency_critical_objective();
+    let goal = latency_critical_goal();
+    let policy = latency_critical_policy();
+    let mut state = initial_state.clone();
+    let mut telemetry = TelemetryState::default();
+    let telemetry_updates = latency_critical_telemetry_updates();
+    let mut applied_updates = vec![false; telemetry_updates.len()];
+    let mut log = EventLog::new();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+    let mut previous_risk = controller_risk_from_telemetry(&telemetry);
+    let mut task_two_resource_mined = false;
+    let mut deposit_plan_recorded = false;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_latency_critical_initial_plan(&mut log, initial_state.tick);
+
+    for _step_index in 0..max_steps {
+        if objective_satisfied(&state, &objective, LATENCY_CRITICAL_STORAGE_ID) {
+            stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+            break;
+        }
+
+        for update in apply_due_telemetry_updates(
+            &mut telemetry,
+            state.tick,
+            &telemetry_updates,
+            &mut applied_updates,
+        ) {
+            record_telemetry_updated(&mut log, state.tick, update);
+        }
+
+        if latency_critical_task_execution_completed(&state, LATENCY_CRITICAL_ASSIGNMENT_TWO_ID)
+            && !task_two_resource_mined
+        {
+            if let Some((assignment_id, action)) = schedule_action_for_assignment(
+                &state,
+                &mut log,
+                &latency_critical_task_two(),
+                &latency_critical_assignment_two(),
+            ) {
+                match execute_action_with_risk(
+                    &state,
+                    &mut log,
+                    action,
+                    Some(assignment_id),
+                    &policy,
+                    &telemetry,
+                ) {
+                    Ok(next_state) => {
+                        risk_assessments += 1;
+                        task_two_resource_mined = true;
+                        state = next_state;
+                        continue;
+                    }
+                    Err(RiskAwareExecutionError::Blocked) => {
+                        risk_assessments += 1;
+                        risk_blocks += 1;
+                        stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                        break;
+                    }
+                    Err(RiskAwareExecutionError::Policy)
+                    | Err(RiskAwareExecutionError::Reducer) => {
+                        risk_assessments += 1;
+                        stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if task_two_resource_mined
+            && state
+                .workers
+                .get(&LATENCY_CRITICAL_WORKER_TWO_ID)
+                .and_then(|worker| worker.carried.as_ref())
+                .is_some()
+        {
+            if !deposit_plan_recorded {
+                deposit_plan_recorded = true;
+                record_decision_emitted(&mut log, state.tick, latency_critical_decision_three());
+                record_task_created(&mut log, state.tick, latency_critical_task_three());
+                record_task_assigned(&mut log, state.tick, latency_critical_assignment_three());
+            }
+
+            if let Some((assignment_id, action)) = schedule_action_for_assignment(
+                &state,
+                &mut log,
+                &latency_critical_task_three(),
+                &latency_critical_assignment_three(),
+            ) {
+                match execute_action_with_risk(
+                    &state,
+                    &mut log,
+                    action,
+                    Some(assignment_id),
+                    &policy,
+                    &telemetry,
+                ) {
+                    Ok(next_state) => {
+                        risk_assessments += 1;
+                        state = next_state;
+                        continue;
+                    }
+                    Err(RiskAwareExecutionError::Blocked) => {
+                        risk_assessments += 1;
+                        risk_blocks += 1;
+                        stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                        break;
+                    }
+                    Err(RiskAwareExecutionError::Policy)
+                    | Err(RiskAwareExecutionError::Reducer) => {
+                        risk_assessments += 1;
+                        stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                        break;
+                    }
+                }
+            }
+        }
+
+        let current_risk = controller_risk_from_telemetry(&telemetry);
+        let mission = evaluate_mission_goal(
+            &state,
+            &goal,
+            mission_risk_from_telemetry(&telemetry),
+            MissionExecutionDisposition::Clear,
+        );
+        let allocation = allocate_resources(
+            &state,
+            &mission,
+            &latency_critical_workers(&state),
+            &latency_critical_candidates(&state),
+        );
+        let replanning = replan_for_risk_shift(
+            &state,
+            &mission,
+            &allocation,
+            RiskReplanningInput {
+                current_tick: state.tick,
+                previous_risk,
+                current_risk,
+            },
+        );
+        previous_risk = current_risk;
+
+        let Some(action) = replanning
+            .decisions
+            .iter()
+            .find_map(control_decision_to_action)
+        else {
+            if matches!(mission.status, MissionGoalStatus::Unsafe)
+                && state.task_executions.is_empty()
+            {
+                stop_reason = ComparativeBranchStopReason::LocalAutonomyAvoidedRisk;
+                break;
+            }
+            continue;
+        };
+
+        let assignment_id = latency_critical_assignment_id_for_action(&action);
+        match execute_action_with_risk(&state, &mut log, action, assignment_id, &policy, &telemetry)
+        {
+            Ok(next_state) => {
+                risk_assessments += 1;
+                state = next_state;
+            }
+            Err(RiskAwareExecutionError::Blocked) => {
+                risk_assessments += 1;
+                risk_blocks += 1;
+                stop_reason = ComparativeBranchStopReason::RiskBlocked;
+                break;
+            }
+            Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
+                risk_assessments += 1;
+                stop_reason = ComparativeBranchStopReason::VerificationFailed;
+                break;
+            }
+        }
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: telemetry_updates.len(),
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RiskAwareExecutionError {
+    Blocked,
+    Policy,
+    Reducer,
+}
+
+fn execute_action_with_risk(
+    state: &WorldState,
+    log: &mut EventLog,
+    action: WorkerAction,
+    assignment_id: Option<AssignmentId>,
+    policy: &ActionPolicy,
+    telemetry: &TelemetryState,
+) -> Result<WorldState, RiskAwareExecutionError> {
+    let assessment = assess_latency_critical_action_risk(telemetry, &action);
+    record_risk_assessed(log, state.tick, action.clone(), assessment.clone());
+
+    if assessment.level == RiskLevel::Blocked {
+        record_risk_blocked_action(log, state.tick, action, assessment);
+        return Err(RiskAwareExecutionError::Blocked);
+    }
+
+    record_action_with_policy(state, log, action, assignment_id, policy).map_err(
+        |error| match error {
+            ExecutionError::Policy(_) => RiskAwareExecutionError::Policy,
+            ExecutionError::Sim(_) => RiskAwareExecutionError::Reducer,
+        },
+    )
+}
+
+fn assess_latency_critical_action_risk(
+    telemetry: &TelemetryState,
+    action: &WorkerAction,
+) -> RiskAssessment {
+    match action {
+        WorkerAction::StartTask {
+            assignment_id,
+            worker_id,
+            ..
+        }
+        | WorkerAction::ProgressTask {
+            assignment_id,
+            worker_id,
+        } => latency_critical_task_for_assignment(*assignment_id)
+            .map(|task| task_risk_proxy_action(*worker_id, &task))
+            .map_or_else(
+                || assess_action_risk(telemetry, action),
+                |proxy_action| assess_action_risk(telemetry, &proxy_action),
+            ),
+        WorkerAction::InterruptTask { .. }
+        | WorkerAction::AbortTask { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. } => assess_action_risk(telemetry, action),
+        WorkerAction::Move { .. } | WorkerAction::Mine { .. } => {
+            assess_action_risk(telemetry, action)
+        }
+    }
+}
+
+fn task_risk_proxy_action(worker_id: WorkerId, task: &Task) -> WorkerAction {
+    match task.kind {
+        TaskKind::MineResource {
+            quantity, node_id, ..
+        } => WorkerAction::Mine {
+            worker_id,
+            node_id,
+            quantity,
+        },
+        TaskKind::DepositResource { storage_id } => WorkerAction::Deposit {
+            worker_id,
+            storage_id,
+        },
+    }
+}
+
+fn schedule_action_for_assignment(
+    state: &WorldState,
+    log: &mut EventLog,
+    task: &Task,
+    assignment: &Assignment,
+) -> Option<(AssignmentId, WorkerAction)> {
+    let outcome = schedule_next_action(state, task, assignment);
+    log.append(
+        state.tick,
+        EventKind::SchedulerEmitted {
+            assignment_id: assignment.id,
+            outcome: outcome.clone(),
+        },
+    );
+
+    match outcome {
+        ScheduleOutcome::Action {
+            assignment_id,
+            action,
+        } => Some((assignment_id, action)),
+        ScheduleOutcome::Complete { .. } | ScheduleOutcome::Blocked { .. } => None,
+    }
+}
+
+fn latency_critical_objective() -> Objective {
+    Objective {
+        id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        kind: ObjectiveKind::MaintainStockpile {
+            resource: ResourceKind::Iron,
+            minimum: LATENCY_CRITICAL_OBJECTIVE_MINIMUM,
+        },
+    }
+}
+
+fn latency_critical_goal() -> MissionGoal {
+    MissionGoal {
+        id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        name: "latency-critical-mission",
+        kind: MissionGoalKind::MaintainStockpile {
+            storage_id: LATENCY_CRITICAL_STORAGE_ID,
+            resource: ResourceKind::Iron,
+            target_quantity: LATENCY_CRITICAL_OBJECTIVE_MINIMUM,
+        },
+        safety: MissionSafetyPriority::CautionAllowed,
+        continuation: MissionContinuationCondition::WhileFeasible,
+        required_worker_role: WorkerRole::Miner,
+    }
+}
+
+fn latency_critical_policy() -> ActionPolicy {
+    ActionPolicy {
+        min_battery_reserve: Some(Quantity::ONE),
+        allow_disable_worker: false,
+        allow_repair_worker: false,
+        max_mine_quantity: Some(LATENCY_CRITICAL_MINE_QUANTITY),
+    }
+}
+
+fn latency_critical_telemetry_updates() -> Vec<TelemetryUpdate> {
+    vec![
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(2),
+            value: TerrainStability::Unsafe,
+        },
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(3),
+            value: TerrainStability::Stable,
+        },
+    ]
+}
+
+fn record_latency_critical_initial_plan(log: &mut EventLog, tick: Tick) {
+    for decision in [
+        latency_critical_decision_one(),
+        latency_critical_decision_two(),
+    ] {
+        record_decision_emitted(log, tick, decision);
+    }
+    for task in [latency_critical_task_one(), latency_critical_task_two()] {
+        record_task_created(log, tick, task);
+    }
+    for assignment in [
+        latency_critical_assignment_one(),
+        latency_critical_assignment_two(),
+    ] {
+        record_task_assigned(log, tick, assignment);
+    }
+}
+
+fn latency_critical_manual_commands() -> Vec<OperatorCommand> {
+    vec![
+        OperatorCommand::Action(WorkerAction::InterruptTask {
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+            worker_id: LATENCY_CRITICAL_WORKER_ONE_ID,
+        }),
+        OperatorCommand::Action(WorkerAction::StartTask {
+            task_id: LATENCY_CRITICAL_TASK_TWO_ID,
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
+            worker_id: LATENCY_CRITICAL_WORKER_TWO_ID,
+            required_duration: TaskDuration::new(2),
+        }),
+    ]
+}
+
+fn latency_critical_manual_fallback_action(state: &WorldState) -> WorkerAction {
+    if state
+        .task_executions
+        .get(&LATENCY_CRITICAL_ASSIGNMENT_TWO_ID)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::InProgress)
+    {
+        WorkerAction::ProgressTask {
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
+            worker_id: LATENCY_CRITICAL_WORKER_TWO_ID,
+        }
+    } else if state
+        .task_executions
+        .get(&LATENCY_CRITICAL_ASSIGNMENT_ONE_ID)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::InProgress)
+    {
+        WorkerAction::ProgressTask {
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+            worker_id: LATENCY_CRITICAL_WORKER_ONE_ID,
+        }
+    } else if state
+        .task_executions
+        .contains_key(&LATENCY_CRITICAL_ASSIGNMENT_ONE_ID)
+    {
+        WorkerAction::Wait {
+            worker_id: LATENCY_CRITICAL_WORKER_ONE_ID,
+        }
+    } else {
+        WorkerAction::StartTask {
+            task_id: LATENCY_CRITICAL_TASK_ONE_ID,
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+            worker_id: LATENCY_CRITICAL_WORKER_ONE_ID,
+            required_duration: TaskDuration::new(2),
+        }
+    }
+}
+
+fn latency_critical_workers(state: &WorldState) -> Vec<AllocationWorker> {
+    state
+        .workers
+        .values()
+        .map(|worker| AllocationWorker {
+            worker_id: worker.id,
+            role: worker.role,
+            status: if worker.status == WorkerStatus::Active {
+                AllocationWorkerStatus::Available
+            } else {
+                AllocationWorkerStatus::Blocked
+            },
+        })
+        .collect()
+}
+
+fn latency_critical_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
+    let task_one_in_progress = state
+        .task_executions
+        .get(&LATENCY_CRITICAL_ASSIGNMENT_ONE_ID)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::InProgress);
+
+    vec![
+        AllocationCandidateTask {
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+            task: latency_critical_task_one(),
+            required_worker_role: WorkerRole::Miner,
+            priority: AllocationTaskPriority::Primary,
+            blocked: state
+                .task_executions
+                .contains_key(&LATENCY_CRITICAL_ASSIGNMENT_ONE_ID),
+            unsafe_to_allocate: false,
+        },
+        AllocationCandidateTask {
+            assignment_id: LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
+            task: latency_critical_task_two(),
+            required_worker_role: WorkerRole::Miner,
+            priority: AllocationTaskPriority::Secondary,
+            blocked: task_one_in_progress
+                || state
+                    .task_executions
+                    .contains_key(&LATENCY_CRITICAL_ASSIGNMENT_TWO_ID),
+            unsafe_to_allocate: false,
+        },
+    ]
+}
+
+fn controller_risk_from_telemetry(telemetry: &TelemetryState) -> ControllerRiskState {
+    match telemetry.terrain_stability {
+        TerrainStability::Stable => ControllerRiskState::Nominal,
+        TerrainStability::Degraded => ControllerRiskState::Caution,
+        TerrainStability::Unsafe => ControllerRiskState::Unsafe,
+    }
+}
+
+fn mission_risk_from_telemetry(telemetry: &TelemetryState) -> MissionRiskLevel {
+    match telemetry.terrain_stability {
+        TerrainStability::Stable => MissionRiskLevel::Nominal,
+        TerrainStability::Degraded => MissionRiskLevel::Caution,
+        TerrainStability::Unsafe => MissionRiskLevel::Blocked,
+    }
+}
+
+fn latency_critical_assignment_id_for_action(action: &WorkerAction) -> Option<AssignmentId> {
+    match action {
+        WorkerAction::StartTask { assignment_id, .. }
+        | WorkerAction::ProgressTask { assignment_id, .. }
+        | WorkerAction::InterruptTask { assignment_id, .. }
+        | WorkerAction::AbortTask { assignment_id, .. } => Some(*assignment_id),
+        WorkerAction::Move { .. }
+        | WorkerAction::Mine { .. }
+        | WorkerAction::Deposit { .. }
+        | WorkerAction::Recharge { .. }
+        | WorkerAction::Wait { .. }
+        | WorkerAction::DisableWorker { .. }
+        | WorkerAction::RepairWorker { .. } => None,
+    }
+}
+
+fn latency_critical_task_execution_completed(
+    state: &WorldState,
+    assignment_id: AssignmentId,
+) -> bool {
+    state
+        .task_executions
+        .get(&assignment_id)
+        .is_some_and(|execution| execution.status == TaskExecutionStatus::Completed)
+}
+
+fn latency_critical_task_for_assignment(assignment_id: AssignmentId) -> Option<Task> {
+    match assignment_id {
+        LATENCY_CRITICAL_ASSIGNMENT_ONE_ID => Some(latency_critical_task_one()),
+        LATENCY_CRITICAL_ASSIGNMENT_TWO_ID => Some(latency_critical_task_two()),
+        LATENCY_CRITICAL_ASSIGNMENT_THREE_ID => Some(latency_critical_task_three()),
+        _ => None,
+    }
+}
+
+fn latency_critical_decision_one() -> Decision {
+    Decision {
+        id: LATENCY_CRITICAL_DECISION_ONE_ID,
+        objective_id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        kind: DecisionKind::CreateTask {
+            task_id: LATENCY_CRITICAL_TASK_ONE_ID,
+        },
+    }
+}
+
+fn latency_critical_decision_two() -> Decision {
+    Decision {
+        id: LATENCY_CRITICAL_DECISION_TWO_ID,
+        objective_id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        kind: DecisionKind::CreateTask {
+            task_id: LATENCY_CRITICAL_TASK_TWO_ID,
+        },
+    }
+}
+
+fn latency_critical_decision_three() -> Decision {
+    Decision {
+        id: LATENCY_CRITICAL_DECISION_THREE_ID,
+        objective_id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        kind: DecisionKind::CreateTask {
+            task_id: LATENCY_CRITICAL_TASK_THREE_ID,
+        },
+    }
+}
+
+fn latency_critical_task_one() -> Task {
+    Task {
+        id: LATENCY_CRITICAL_TASK_ONE_ID,
+        objective_id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        decision_id: Some(LATENCY_CRITICAL_DECISION_ONE_ID),
+        kind: TaskKind::MineResource {
+            resource: ResourceKind::Iron,
+            quantity: LATENCY_CRITICAL_MINE_QUANTITY,
+            node_id: LATENCY_CRITICAL_NODE_ONE_ID,
+        },
+    }
+}
+
+fn latency_critical_task_two() -> Task {
+    Task {
+        id: LATENCY_CRITICAL_TASK_TWO_ID,
+        objective_id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        decision_id: Some(LATENCY_CRITICAL_DECISION_TWO_ID),
+        kind: TaskKind::MineResource {
+            resource: ResourceKind::Iron,
+            quantity: LATENCY_CRITICAL_MINE_QUANTITY,
+            node_id: LATENCY_CRITICAL_NODE_TWO_ID,
+        },
+    }
+}
+
+fn latency_critical_task_three() -> Task {
+    Task {
+        id: LATENCY_CRITICAL_TASK_THREE_ID,
+        objective_id: LATENCY_CRITICAL_OBJECTIVE_ID,
+        decision_id: Some(LATENCY_CRITICAL_DECISION_THREE_ID),
+        kind: TaskKind::DepositResource {
+            storage_id: LATENCY_CRITICAL_STORAGE_ID,
+        },
+    }
+}
+
+fn latency_critical_assignment_one() -> Assignment {
+    Assignment {
+        id: LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+        task_id: LATENCY_CRITICAL_TASK_ONE_ID,
+        worker_id: LATENCY_CRITICAL_WORKER_ONE_ID,
+    }
+}
+
+fn latency_critical_assignment_two() -> Assignment {
+    Assignment {
+        id: LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
+        task_id: LATENCY_CRITICAL_TASK_TWO_ID,
+        worker_id: LATENCY_CRITICAL_WORKER_TWO_ID,
+    }
+}
+
+fn latency_critical_assignment_three() -> Assignment {
+    Assignment {
+        id: LATENCY_CRITICAL_ASSIGNMENT_THREE_ID,
+        task_id: LATENCY_CRITICAL_TASK_THREE_ID,
+        worker_id: LATENCY_CRITICAL_WORKER_TWO_ID,
+    }
+}
+
 struct BranchFinishInput {
     control_mode: ControlMode,
     initial_state: WorldState,
@@ -439,7 +1266,8 @@ fn comparative_outcome(
         ComparativeOutcome::Failed
     } else if manual.risk_blocks > 0
         && autonomy.risk_blocks == 0
-        && autonomy.stop_reason == ComparativeBranchStopReason::LocalAutonomyAvoidedRisk
+        && (autonomy.stop_reason == ComparativeBranchStopReason::LocalAutonomyAvoidedRisk
+            || autonomy.objective_satisfied)
     {
         ComparativeOutcome::AutonomyAvoidedRisk
     } else if manual.objective_satisfied && !autonomy.objective_satisfied {
@@ -511,16 +1339,20 @@ fn autonomy_actions() -> Vec<WorkerAction> {
 #[cfg(test)]
 mod tests {
     use super::{
-        run_comparative, run_manual_vs_autonomy_risk, supported_comparative_run_names,
-        ComparativeBranchStopReason, ComparativeOutcome, ComparativeRunConfig, ComparativeRunError,
+        run_comparative, run_latency_critical_mission, run_manual_vs_autonomy_risk,
+        supported_comparative_run_names, ComparativeBranchStopReason, ComparativeOutcome,
+        ComparativeRunConfig, ComparativeRunError, LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+        LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
     };
     use crate::{event_log::EventKind, replay::replay_events, validate_scenario_against_manifest};
+    use autonomy_core::{Quantity, StorageId};
+    use autonomy_sim::{ResourceKind, TaskExecutionStatus, WorkerAction};
 
     #[test]
     fn comparative_registry_contains_manual_vs_autonomy_risk() {
         assert_eq!(
             supported_comparative_run_names(),
-            &["manual-vs-autonomy-risk"]
+            &["manual-vs-autonomy-risk", "latency-critical-mission"]
         );
     }
 
@@ -659,5 +1491,116 @@ mod tests {
             .expect("scheduled-mining manifest validates");
 
         assert!(validation.passed);
+    }
+
+    #[test]
+    fn latency_critical_mission_is_deterministic_for_same_config() {
+        let first = run_latency_critical_mission(10, 3);
+        let second = run_latency_critical_mission(10, 3);
+
+        assert_eq!(first, second);
+        assert_eq!(first.manual.events, second.manual.events);
+        assert_eq!(first.autonomy.events, second.autonomy.events);
+    }
+
+    #[test]
+    fn latency_critical_manual_branch_misses_intervention_window_due_to_latency() {
+        let result = run_latency_critical_mission(10, 3);
+
+        assert_eq!(
+            result.manual.stop_reason,
+            ComparativeBranchStopReason::RiskBlocked
+        );
+        assert_eq!(result.manual.commands_submitted, 2);
+        assert_eq!(result.manual.commands_applied, 0);
+        assert_eq!(result.manual.risk_blocks, 1);
+        assert_eq!(
+            result
+                .manual
+                .final_state
+                .task_executions
+                .get(&LATENCY_CRITICAL_ASSIGNMENT_ONE_ID)
+                .expect("active task should remain recorded")
+                .status,
+            TaskExecutionStatus::InProgress
+        );
+        assert!(result
+            .manual
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::CommandSubmitted { .. })));
+    }
+
+    #[test]
+    fn latency_critical_autonomy_branch_interrupts_and_reassigns_before_unsafe_mutation() {
+        let result = run_latency_critical_mission(10, 3);
+
+        assert!(result.autonomy.replay_verified);
+        assert_eq!(result.autonomy.risk_blocks, 0);
+        assert!(result.autonomy.objective_satisfied);
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .task_executions
+                .get(&LATENCY_CRITICAL_ASSIGNMENT_ONE_ID)
+                .expect("first assignment should exist")
+                .status,
+            TaskExecutionStatus::Interrupted
+        );
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .task_executions
+                .get(&LATENCY_CRITICAL_ASSIGNMENT_TWO_ID)
+                .expect("second assignment should exist")
+                .status,
+            TaskExecutionStatus::Completed
+        );
+        assert_eq!(
+            result
+                .autonomy
+                .final_state
+                .storage
+                .get(&StorageId::new(1))
+                .and_then(|storage| storage.inventory.get(&ResourceKind::Iron))
+                .copied(),
+            Some(Quantity::new(10))
+        );
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::InterruptTask { .. },
+                ..
+            }
+        )));
+        assert!(!result
+            .autonomy
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::RiskBlockedAction { .. })));
+    }
+
+    #[test]
+    fn latency_critical_mission_uses_multiple_workers_and_resources() {
+        let result = run_latency_critical_mission(10, 3);
+
+        assert_eq!(result.manual.initial_state.workers.len(), 2);
+        assert_eq!(result.manual.initial_state.resource_nodes.len(), 2);
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::TaskAssigned { ref assignment }
+                if assignment.id == LATENCY_CRITICAL_ASSIGNMENT_TWO_ID
+        )));
+    }
+
+    #[test]
+    fn latency_critical_mission_outcome_compares_safety_and_progress() {
+        let result = run_latency_critical_mission(10, 3);
+
+        assert_eq!(result.outcome, ComparativeOutcome::AutonomyAvoidedRisk);
+        assert!(!result.manual.objective_satisfied);
+        assert!(result.autonomy.objective_satisfied);
     }
 }

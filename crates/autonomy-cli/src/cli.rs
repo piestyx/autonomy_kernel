@@ -496,9 +496,14 @@ pub fn run_cli_comparative(
     let latency_ticks = latency_ticks
         .parse::<u64>()
         .map_err(|_| CliError::InvalidComparativeLatencyTicks(latency_ticks.to_string()))?;
+    let scenario_name = match name {
+        "manual-vs-autonomy-risk" => "manual-vs-autonomy-risk",
+        "latency-critical-mission" => "latency-critical-mission",
+        other => return Err(CliError::UnsupportedComparativeRun(other.to_string())),
+    };
 
     run_comparative(ComparativeRunConfig {
-        name: "manual-vs-autonomy-risk",
+        name: scenario_name,
         max_steps,
         latency_ticks,
     })
@@ -845,7 +850,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n"
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n"
         );
     }
 
@@ -882,7 +887,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n"
         );
     }
 
@@ -1031,6 +1036,23 @@ mod tests {
         assert!(first.contains("autonomy_commands_submitted: 0\n"));
         assert!(first.contains("autonomy_commands_applied: 0\n"));
         assert!(first.contains("autonomy_stop_reason: local_autonomy_avoided_risk\n"));
+        assert!(first.contains("autonomy_capsule_fingerprint: fp:"));
+    }
+
+    #[test]
+    fn latency_critical_comparative_output_is_deterministic() {
+        let first = run_cli(["run-comparative", "latency-critical-mission", "10", "3"])
+            .expect("comparative run should succeed");
+        let second = run_cli(["run-comparative", "latency-critical-mission", "10", "3"])
+            .expect("comparative run should succeed");
+
+        assert_eq!(first, second);
+        assert!(first.contains("comparative_run: latency-critical-mission\n"));
+        assert!(first.contains("status: passed\n"));
+        assert!(first.contains("outcome: autonomy_avoided_risk\n"));
+        assert!(first.contains("manual_risk_blocks: 1\n"));
+        assert!(first.contains("manual_commands_applied: 0\n"));
+        assert!(first.contains("autonomy_objective_satisfied: true\n"));
         assert!(first.contains("autonomy_capsule_fingerprint: fp:"));
     }
 

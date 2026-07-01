@@ -11,6 +11,7 @@ const RUN_NAMES: &[&str] = &[
     "latency-manual-mining",
     "risk-shift-mining",
     "manual-vs-autonomy-risk",
+    "latency-critical-mission",
     "bounded-proposal-risk",
     "multi-worker-mining",
     "latency-risk-demo",
@@ -71,6 +72,13 @@ const RUN_CATALOG: &[RunCatalogEntry] = &[
         purpose: "Compares delayed manual control with local bounded autonomy under the same risk shift.",
         primary_command:
             "cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3",
+    },
+    RunCatalogEntry {
+        name: "latency-critical-mission",
+        kind: RunKind::Comparative,
+        purpose: "Latency-critical mission comparison where delayed intervention misses the mitigation window and local bounded autonomy responds in time.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3",
     },
     RunCatalogEntry {
         name: "bounded-proposal-risk",
@@ -172,6 +180,7 @@ mod tests {
                 "latency-manual-mining",
                 "risk-shift-mining",
                 "manual-vs-autonomy-risk",
+                "latency-critical-mission",
                 "bounded-proposal-risk",
                 "multi-worker-mining",
                 "latency-risk-demo",
@@ -212,6 +221,17 @@ mod tests {
         assert_eq!(
             entry.purpose,
             "Side-by-side latency/risk demonstration report."
+        );
+    }
+
+    #[test]
+    fn entry_lookup_returns_expected_latency_critical_mission() {
+        let entry = run_catalog_entry("latency-critical-mission").expect("entry should exist");
+
+        assert_eq!(entry.kind, RunKind::Comparative);
+        assert_eq!(
+            entry.primary_command,
+            "cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3"
         );
     }
 }
