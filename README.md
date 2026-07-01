@@ -157,6 +157,8 @@ The examples use `cargo run -q` so captured stdout contains only CLI output.
 The demo narrative pack in `docs/demo-script.md`, `docs/demo-walkthrough.md`,
 and `docs/demo-commands.md` gives a conservative presentation path for the
 latency/risk demo.
+The control milestone review in `docs/control-readiness-review.md` summarizes
+current control capability, evidence, limitations, and next engineering risks.
 
 ## Evidence Artifacts
 

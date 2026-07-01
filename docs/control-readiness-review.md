@@ -1,0 +1,137 @@
+# Control Readiness Review Pack
+
+This review summarizes the current deterministic control capability after the
+mission-aware control primitives, comparative demos, evidence bundle, and
+bounded mission scenario pack have been added.
+
+This is a prototype review. It does not claim production robotics readiness,
+real-world safety certification, cryptographic proof, live AI planning, or a
+general planner.
+
+## Current Control Capability
+
+| Area | Implemented behavior | Evidence path |
+|---|---|---|
+| Mission intent | Bounded mission goals, progress evaluation, worker/resource summaries, and mission phases. | Unit tests and replay-backed mission runs. |
+| Task execution | Deterministic multi-tick task start, progress, interrupt, abort, resume, and completion state. | Reducer tests, controller harness tests, comparative runs. |
+| Allocation | Pure deterministic allocation over mission status, workers, resources, active work, and capability requirements. | Allocation tests and mission-pack runs. |
+| Local control | Bounded controller decisions to continue, interrupt, start allocated work, wait, or no-op. | Controller tests and controller execution harness tests. |
+| Risk response | Centralized task execution risk gates for task start/progress/resume proxies before reducer mutation. | Risk tests, latency-critical run, multi-risk run. |
+| Recovery | Explicit resume/replacement semantics for interrupted work. | Recovery tests, sequential recovery and multi-risk runs. |
+| Evidence | Event logs, replay verification, run capsules, deterministic fingerprints, and evidence bundle output. | Scenario tests, comparative tests, CLI smoke checks. |
+
+## Authority Chain
+
+State mutation remains reducer-owned. Current executable paths are intended to
+follow this authority chain:
+
+```text
+mission/operator/proposal/controller decision
+-> validation or explicit conversion
+-> risk gate
+-> policy gate
+-> reducer
+-> event log
+-> replay/evidence
+```
+
+Important boundaries:
+
+- Mission goals, allocation, controller decisions, replanning, phase evaluation,
+  and recovery evaluation are pure/non-mutating decision inputs.
+- Risk blocking occurs before reducer mutation.
+- Policy rejection, risk blocking, and reducer rejection are represented as
+  distinct outcomes.
+- The controller execution harness routes bounded decisions through existing
+  gates and event recording; it does not make the controller an execution
+  authority.
+
+## Demonstrated Evidence
+
+| Run or artifact | What it demonstrates | What it does not demonstrate |
+|---|---|---|
+| `latency-critical-mission` | Delayed manual intervention can miss a deterministic mitigation window while local bounded autonomy interrupts unsafe work and reassigns safe work in time. | Real communications latency, real sensors, or production safety. |
+| `latency-critical-mission-evidence` | Concise branch evidence with replay status, fingerprints, objective/safety comparison, and mitigation summary. | A broad report platform or cryptographic proof. |
+| `multi-risk-mission` | Bounded local autonomy re-evaluates mission work across more than one deterministic risk shift. | General planning or optimization across arbitrary hazards. |
+| `capability-reassignment-mission` | Capability-aware allocation excludes incompatible workers and selects a compatible replacement. | Full resource planning or skill learning. |
+| `sequential-recovery-mission` | Interrupted work can resume deterministically and preserve progress through recovery semantics. | Complex repair logistics or operator workflows. |
+| `phase-transition-mission` | Mission lifecycle vocabulary can classify prepare, execute, mitigate, recover, and complete states. | A workflow engine. |
+
+All listed runs are deterministic in this repository and are replay-verified by
+tests. Fingerprints are deterministic equivalence aids over canonical outputs;
+they are not signatures and do not provide tamper resistance.
+
+## Deterministic Surface
+
+The current evidence surface is deterministic when run with the documented
+commands:
+
+- fixed scenario event streams and replay verification;
+- comparative branch summaries and capsule fingerprints;
+- latency-critical evidence bundle output;
+- run catalog and CLI list output;
+- mission-pack comparative runs;
+- optional BEAM adapter tests that invoke allowlisted CLI commands.
+
+No current run depends on networking, wall-clock timers, async execution,
+external model calls, persistence, or a BEAM runtime change.
+
+## Limitations and Non-Claims
+
+The current implementation is intentionally bounded:
+
+- The world model is a deterministic toy grid-world.
+- Workers, resources, risk, and telemetry are scripted and small.
+- The scheduler is minimal and domain-specific.
+- The controller emits bounded decisions; it is not a planner.
+- Replanning is risk-triggered and scripted; it is not an optimizer.
+- Capability compatibility is explicit metadata, not learned capability
+  inference.
+- Evidence is in-memory/stdout and does not include persistence or signing.
+- The BEAM adapter is optional and process-boundary based.
+
+The repository does not claim:
+
+- production readiness;
+- real robot operation;
+- real distributed robotic workforce control;
+- real delayed operator transport;
+- live LLM planning or live proposal generation;
+- general-purpose autonomy;
+- cryptographic proof, certification, or tamper resistance.
+
+## Known Technical Risks
+
+| Risk | Current mitigation | Remaining concern |
+|---|---|---|
+| Scope drift into planning | Controller/replanning outputs are bounded and deterministic. | Future work could accidentally make controller logic an execution authority. |
+| Scenario-local logic duplication | WP41 harness and WP38 risk gates centralize key execution paths. | Some demos still need scripted mission glue around scheduling and deposits. |
+| Capability metadata consistency | Allocation/recovery tests require explicit capabilities and requirements. | Capabilities are not yet first-class persisted world state. |
+| Evidence over-interpretation | Docs call fingerprints equivalence aids, not cryptographic proof. | Review/demo material must keep claims constrained. |
+| Domain narrowness | Mission pack exercises several mission shapes. | All shapes remain mining/grid-world examples. |
+| Regression risk in control paths | CLI smoke checks and deterministic tests cover flagship runs. | More cross-run fingerprint baselines may be useful before wider refactors. |
+
+## Recommended Next Engineering Priorities
+
+1. Define which capability metadata, if any, should become first-class world
+   state rather than allocation input data.
+2. Reduce remaining scenario-local mission glue where it duplicates existing
+   harness, recovery, or scheduler paths.
+3. Add focused invariant tests around authority boundaries when new controller
+   decisions are introduced.
+4. Expand deterministic negative tests for unsafe recovery, incompatible
+   replacement, policy rejection, and reducer invalidity in combined runs.
+5. Keep evidence packaging small and derived from existing replay/capsule data;
+   avoid adding a parallel reporting platform.
+6. Before any public milestone tag, re-run fixed fingerprints, CLI smoke checks,
+   BEAM validation, banned-name checks, and docs claim review.
+
+## Review Position
+
+The current kernel is control-ready as a deterministic prototype: it can express
+mission intent, allocate compatible work, evaluate changing risk, interrupt and
+recover task execution, route bounded controller decisions through kernel gates,
+and replay the resulting evidence.
+
+It is not operationally ready for real-world robotics, production distributed
+control, live AI planning, or safety-critical deployment.
