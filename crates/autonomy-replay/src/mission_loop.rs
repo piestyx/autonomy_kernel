@@ -1,12 +1,14 @@
 use autonomy_core::{AssignmentId, Tick};
 use autonomy_sim::{
-    allocate_resources_with_context, evaluate_mission_goal, evaluate_mission_phase,
-    replan_for_risk_shift_with_context, task_recovery_decision_to_action, ActionPolicy,
-    AllocationCandidateTask, AllocationResult, AllocationWorker, CapabilityContext,
+    allocate_resources_with_context, evaluate_mission_goal, evaluate_mission_outcome,
+    evaluate_mission_phase, replan_for_risk_shift_with_context, task_recovery_decision_to_action,
+    ActionPolicy, AllocationCandidateTask, AllocationResult, AllocationWorker, CapabilityContext,
     ControllerRiskState, DependencyContext, LocalAutonomyDecision, MissionExecutionDisposition,
-    MissionGoal, MissionGoalStatus, MissionPhase, MissionPhaseEvaluation,
+    MissionGoal, MissionGoalStatus, MissionOutcomeEvaluation, MissionOutcomeExecutionState,
+    MissionOutcomeInput, MissionOutcomeRecoveryState, MissionPhase, MissionPhaseEvaluation,
     MissionPhaseExecutionState, MissionPhaseInput, MissionPhaseReason, MissionPhaseRiskState,
-    MissionRiskLevel, RiskReplanningInput, TaskRecoveryDecision, WorkerAction, WorldState,
+    MissionRiskLevel, RiskReplanningInput, TaskRecoveryDecision, TaskRecoveryDecisionType,
+    WorkerAction, WorldState,
 };
 
 use crate::{
@@ -54,6 +56,7 @@ pub struct MissionExecutionLoopResult {
     pub final_state: WorldState,
     pub final_telemetry: TelemetryState,
     pub stop_reason: MissionExecutionStopReason,
+    pub outcome: MissionOutcomeEvaluation,
     pub replay_verified: bool,
     pub ticks: Vec<MissionExecutionTick>,
 }
@@ -277,15 +280,132 @@ where
     }
 
     let replay_verified = verify_replay(&initial_state, log.events(), &state).is_ok();
+    let outcome = evaluate_loop_outcome(
+        &state,
+        &telemetry,
+        input.goal,
+        initial_tick,
+        input.max_ticks,
+        &ticks,
+    );
 
     MissionExecutionLoopResult {
         initial_tick,
         final_state: state,
         final_telemetry: telemetry,
         stop_reason,
+        outcome,
         replay_verified,
         ticks,
     }
+}
+
+fn evaluate_loop_outcome(
+    state: &WorldState,
+    telemetry: &TelemetryState,
+    goal: &MissionGoal,
+    initial_tick: Tick,
+    max_ticks: u32,
+    ticks: &[MissionExecutionTick],
+) -> MissionOutcomeEvaluation {
+    let mission = evaluate_mission_goal(
+        state,
+        goal,
+        mission_risk_from_telemetry(telemetry),
+        MissionExecutionDisposition::Clear,
+    );
+    let executions = state.task_executions.values().cloned().collect::<Vec<_>>();
+    let max_tick = Tick::new(
+        initial_tick
+            .value()
+            .checked_add(u64::from(max_ticks))
+            .expect("mission loop max tick remains within tick bounds"),
+    );
+    let (phase, phase_reason) = ticks
+        .last()
+        .map(|tick| (tick.phase, tick.phase_reason))
+        .unwrap_or_else(|| terminal_phase_for_mission(mission.status));
+
+    evaluate_mission_outcome(MissionOutcomeInput {
+        current_tick: state.tick,
+        max_tick,
+        mission: &mission,
+        phase,
+        phase_reason,
+        executions: &executions,
+        recovery: outcome_recovery_state(ticks),
+        allocation_available: ticks.last().is_some_and(|tick| tick.allocation_count > 0),
+        execution: outcome_execution_state(ticks),
+    })
+}
+
+fn terminal_phase_for_mission(status: MissionGoalStatus) -> (MissionPhase, MissionPhaseReason) {
+    match status {
+        MissionGoalStatus::Satisfied => {
+            (MissionPhase::Complete, MissionPhaseReason::MissionSatisfied)
+        }
+        MissionGoalStatus::Unsafe => (MissionPhase::Mitigate, MissionPhaseReason::MissionUnsafe),
+        MissionGoalStatus::Blocked => (MissionPhase::Blocked, MissionPhaseReason::MissionBlocked),
+        MissionGoalStatus::Pending | MissionGoalStatus::InProgress => {
+            (MissionPhase::Blocked, MissionPhaseReason::NoSafeWork)
+        }
+    }
+}
+
+fn outcome_recovery_state(ticks: &[MissionExecutionTick]) -> MissionOutcomeRecoveryState {
+    let Some(recovery) = ticks.last().and_then(|tick| tick.recovery.as_ref()) else {
+        return MissionOutcomeRecoveryState::None;
+    };
+
+    if matches!(
+        recovery.decision,
+        TaskRecoveryDecisionType::ResumeInterruptedWork { .. }
+            | TaskRecoveryDecisionType::StartReplacementWork { .. }
+    ) {
+        MissionOutcomeRecoveryState::Available
+    } else {
+        MissionOutcomeRecoveryState::Unavailable
+    }
+}
+
+fn outcome_execution_state(ticks: &[MissionExecutionTick]) -> MissionOutcomeExecutionState {
+    if ticks.iter().any(|tick| {
+        tick.recovery_outcome.as_ref().is_some_and(|outcome| {
+            outcome.status == MissionRecoveryExecutionStatus::ReducerRejected
+        }) || tick.controller_outcomes.iter().any(|outcome| {
+            matches!(
+                outcome.status,
+                ControllerExecutionStatus::ReducerRejected(_)
+            )
+        })
+    }) {
+        return MissionOutcomeExecutionState::ReducerRejected;
+    }
+
+    if ticks.iter().any(|tick| {
+        tick.recovery_outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.status == MissionRecoveryExecutionStatus::PolicyRejected)
+            || tick.controller_outcomes.iter().any(|outcome| {
+                matches!(outcome.status, ControllerExecutionStatus::PolicyRejected(_))
+            })
+    }) {
+        return MissionOutcomeExecutionState::PolicyRejected;
+    }
+
+    if ticks.iter().any(|tick| {
+        tick.recovery_outcome
+            .as_ref()
+            .is_some_and(|outcome| outcome.status == MissionRecoveryExecutionStatus::RiskBlocked)
+            || tick
+                .controller_outcomes
+                .iter()
+                .any(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
+    }) {
+        return MissionOutcomeExecutionState::RiskBlocked;
+    }
+
+    MissionOutcomeExecutionState::Clear
 }
 
 fn evaluate_phase(
@@ -439,9 +559,10 @@ mod tests {
     use autonomy_sim::{
         ActionPolicy, AllocationCandidateTask, AllocationTaskPriority, AllocationWorker,
         AllocationWorkerStatus, CapabilityRequirement, MissionContinuationCondition, MissionGoal,
-        MissionGoalKind, MissionSafetyPriority, ResourceKind, ResourceNode, Storage, Task,
-        TaskDuration, TaskExecutionStatus, TaskKind, TaskRecoveryMode, TaskRecoveryRiskState,
-        Worker, WorkerAction, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+        MissionGoalKind, MissionOutcomeReason, MissionOutcomeStatus, MissionSafetyPriority,
+        ResourceKind, ResourceNode, Storage, Task, TaskDuration, TaskExecutionStatus, TaskKind,
+        TaskRecoveryMode, TaskRecoveryRiskState, Worker, WorkerAction, WorkerCapability,
+        WorkerRole, WorkerStatus, WorldState,
     };
 
     use super::{
@@ -702,6 +823,11 @@ mod tests {
         let (_, result) = run_loop(state, Quantity::new(10), TelemetryState::default(), &[], 4);
 
         assert_eq!(result.stop_reason, MissionExecutionStopReason::Complete);
+        assert_eq!(result.outcome.status, MissionOutcomeStatus::Complete);
+        assert_eq!(
+            result.outcome.reason,
+            MissionOutcomeReason::ObjectiveSatisfied
+        );
         assert_eq!(result.final_state.tick, Tick::ZERO);
         assert_eq!(result.ticks.len(), 1);
     }
@@ -730,6 +856,11 @@ mod tests {
         );
 
         assert_eq!(result.stop_reason, MissionExecutionStopReason::Blocked);
+        assert_eq!(result.outcome.status, MissionOutcomeStatus::BlockedTerminal);
+        assert_eq!(
+            result.outcome.reason,
+            MissionOutcomeReason::NoSafeRecoveryOrAllocation
+        );
         assert_eq!(result.ticks[0].allocation_count, 0);
     }
 
