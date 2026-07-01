@@ -1,9 +1,9 @@
 use autonomy_core::{AssignmentId, WorkerId};
 
 use crate::{
-    AllocationResult, CapabilityContext, CapabilityContextEvaluation, MissionEvaluation,
-    MissionGoalStatus, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
-    WorkerAction, WorldState,
+    AllocationResult, CapabilityContext, CapabilityContextEvaluation, DependencyContext,
+    MissionEvaluation, MissionGoalStatus, Task, TaskDependencyStatus, TaskDuration, TaskExecution,
+    TaskExecutionStatus, TaskKind, WorkerAction, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -65,7 +65,15 @@ pub fn evaluate_local_autonomy(
     allocation: &AllocationResult,
 ) -> ControllerDecisionResult {
     let capability_context = CapabilityContext::from_allocation_result(allocation);
-    evaluate_local_autonomy_with_context(state, mission, risk, allocation, &capability_context)
+    let dependency_context = DependencyContext::from_allocation_result(allocation);
+    evaluate_local_autonomy_with_context(
+        state,
+        mission,
+        risk,
+        allocation,
+        &capability_context,
+        &dependency_context,
+    )
 }
 
 pub fn evaluate_local_autonomy_with_context(
@@ -74,6 +82,7 @@ pub fn evaluate_local_autonomy_with_context(
     risk: ControllerRiskState,
     allocation: &AllocationResult,
     capability_context: &CapabilityContext,
+    dependency_context: &DependencyContext,
 ) -> ControllerDecisionResult {
     let active = active_task_executions(state);
 
@@ -135,6 +144,11 @@ pub fn evaluate_local_autonomy_with_context(
                         allocation.assignment.id
                     ),
                     CapabilityContextEvaluation::Compatible { .. }
+                ) && matches!(
+                    dependency_context
+                        .evaluate_assignment(state, allocation.assignment.id)
+                        .status,
+                    TaskDependencyStatus::Satisfied
                 )
             })
             .map(|allocation| LocalAutonomyDecision {
@@ -254,9 +268,10 @@ mod tests {
     use crate::{
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
         evaluate_mission_goal, AllocationAsset, AllocationResult, Assignment,
-        CapabilityRequirement, MissionContinuationCondition, MissionExecutionDisposition,
-        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, Task, TaskDuration,
-        TaskExecution, TaskExecutionStatus, TaskKind, WorkerAction, WorkerCapability, WorldState,
+        CapabilityRequirement, DependencyId, DependencyRequirementStatus,
+        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
+        MissionRiskLevel, MissionSafetyPriority, Task, TaskDependency, TaskDuration, TaskExecution,
+        TaskExecutionStatus, TaskKind, WorkerAction, WorkerCapability, WorldState,
     };
 
     use super::{
@@ -384,8 +399,17 @@ mod tests {
                 asset: AllocationAsset::ResourceNode(node_id(1)),
                 worker_capabilities: vec![WorkerCapability::Mine],
                 task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+                dependencies: vec![],
             }],
             skipped: Vec::new(),
+        }
+    }
+
+    fn completed_dependency(prerequisite_assignment: u64) -> TaskDependency {
+        TaskDependency {
+            id: DependencyId::new(prerequisite_assignment),
+            prerequisite_assignment_id: assignment_id(prerequisite_assignment),
+            required_status: DependencyRequirementStatus::Completed,
         }
     }
 
@@ -513,6 +537,31 @@ mod tests {
     }
 
     #[test]
+    fn controller_does_not_emit_start_decision_for_dependency_blocked_work() {
+        let state = base_world();
+        let mut allocation = allocation_result();
+        allocation.allocations[0].dependencies = vec![completed_dependency(99)];
+
+        let result = evaluate_local_autonomy(
+            &state,
+            &mission_eval(
+                &state,
+                MissionRiskLevel::Nominal,
+                MissionExecutionDisposition::Clear,
+            ),
+            ControllerRiskState::Nominal,
+            &allocation,
+        );
+
+        assert_eq!(result.decisions.len(), 1);
+        assert_eq!(result.decisions[0].decision, ControllerDecisionType::NoOp);
+        assert_eq!(
+            result.decisions[0].reason,
+            ControllerDecisionReason::NoEligibleWork
+        );
+    }
+
+    #[test]
     fn wait_or_noop_when_mission_is_satisfied_blocked_or_unsafe() {
         let mut satisfied_state = base_world();
         satisfied_state
@@ -611,6 +660,7 @@ mod tests {
                     task_requirements: vec![CapabilityRequirement::new(
                         WorkerCapability::Transport,
                     )],
+                    dependencies: vec![],
                 },
                 crate::ResourceAllocation {
                     assignment: Assignment {
@@ -631,6 +681,7 @@ mod tests {
                     asset: AllocationAsset::ResourceNode(node_id(1)),
                     worker_capabilities: vec![WorkerCapability::Mine],
                     task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+                    dependencies: vec![],
                 },
             ],
             skipped: Vec::new(),

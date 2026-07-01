@@ -3,6 +3,7 @@ pub mod allocation;
 pub mod assignment;
 pub mod capability;
 pub mod controller;
+pub mod dependency;
 pub mod entity;
 pub mod failure;
 pub mod mission;
@@ -34,6 +35,10 @@ pub use controller::{
     control_decision_to_action, evaluate_local_autonomy, evaluate_local_autonomy_with_context,
     ControllerDecisionReason, ControllerDecisionResult, ControllerDecisionType,
     ControllerRiskState, LocalAutonomyDecision,
+};
+pub use dependency::{
+    DependencyContext, DependencyContextEvaluation, DependencyContextReason, DependencyId,
+    DependencyRequirementStatus, TaskDependency, TaskDependencyStatus,
 };
 pub use entity::{
     CarriedResource, ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus,

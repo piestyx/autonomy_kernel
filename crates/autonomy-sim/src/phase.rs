@@ -333,6 +333,7 @@ mod tests {
             asset: AllocationAsset::ResourceNode(node_id(1)),
             worker_capabilities: vec![WorkerCapability::Mine],
             task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
         }
     }
 

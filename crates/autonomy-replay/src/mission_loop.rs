@@ -3,10 +3,10 @@ use autonomy_sim::{
     allocate_resources_with_context, evaluate_mission_goal, evaluate_mission_phase,
     replan_for_risk_shift_with_context, task_recovery_decision_to_action, ActionPolicy,
     AllocationCandidateTask, AllocationResult, AllocationWorker, CapabilityContext,
-    ControllerRiskState, LocalAutonomyDecision, MissionExecutionDisposition, MissionGoal,
-    MissionGoalStatus, MissionPhase, MissionPhaseEvaluation, MissionPhaseExecutionState,
-    MissionPhaseInput, MissionPhaseReason, MissionPhaseRiskState, MissionRiskLevel,
-    RiskReplanningInput, TaskRecoveryDecision, WorkerAction, WorldState,
+    ControllerRiskState, DependencyContext, LocalAutonomyDecision, MissionExecutionDisposition,
+    MissionGoal, MissionGoalStatus, MissionPhase, MissionPhaseEvaluation,
+    MissionPhaseExecutionState, MissionPhaseInput, MissionPhaseReason, MissionPhaseRiskState,
+    MissionRiskLevel, RiskReplanningInput, TaskRecoveryDecision, WorkerAction, WorldState,
 };
 
 use crate::{
@@ -32,6 +32,7 @@ where
         &autonomy_sim::MissionEvaluation,
         &AllocationResult,
         &CapabilityContext,
+        &DependencyContext,
         &TelemetryState,
     ) -> Option<TaskRecoveryDecision>,
 {
@@ -108,6 +109,7 @@ where
         &autonomy_sim::MissionEvaluation,
         &AllocationResult,
         &CapabilityContext,
+        &DependencyContext,
         &TelemetryState,
     ) -> Option<TaskRecoveryDecision>,
 {
@@ -134,6 +136,7 @@ where
         let workers = (input.build_workers)(&state, &telemetry);
         let candidates = (input.build_candidates)(&state, &telemetry);
         let capability_context = CapabilityContext::from_allocation_inputs(&workers, &candidates);
+        let dependency_context = DependencyContext::from_candidate_tasks(&candidates);
         let mission = evaluate_mission_goal(
             &state,
             input.goal,
@@ -146,12 +149,14 @@ where
             &workers,
             &candidates,
             &capability_context,
+            &dependency_context,
         );
         let recovery = (input.evaluate_recovery)(
             &state,
             &mission,
             &allocation,
             &capability_context,
+            &dependency_context,
             &telemetry,
         );
         let phase = evaluate_phase(&state, &mission, &allocation, recovery.as_ref(), &telemetry);
@@ -218,6 +223,7 @@ where
             &mission,
             &allocation,
             &capability_context,
+            &dependency_context,
             RiskReplanningInput {
                 current_tick: state.tick,
                 previous_risk,
@@ -234,6 +240,7 @@ where
                 risk: current_risk,
                 allocation: &allocation,
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: input.policy,
                 task_risk_projections: input.task_risk_projections,
@@ -589,6 +596,7 @@ mod tests {
             task: task(),
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Primary,
             blocked: state.task_executions.contains_key(&ASSIGNMENT_ID),
             unsafe_to_allocate: false,
@@ -609,6 +617,7 @@ mod tests {
             task,
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Primary,
             blocked: state.task_executions.contains_key(&assignment_id),
             unsafe_to_allocate: false,
@@ -649,7 +658,7 @@ mod tests {
                 task_risk_projections: &[],
                 build_workers: workers,
                 build_candidates: candidates,
-                evaluate_recovery: |_, _, _, _, _| None,
+                evaluate_recovery: |_, _, _, _, _, _| None,
             },
             &mut log,
         );
@@ -715,7 +724,7 @@ mod tests {
                 task_risk_projections: &[],
                 build_workers: workers,
                 build_candidates: |_, _| Vec::new(),
-                evaluate_recovery: |_, _, _, _, _| None,
+                evaluate_recovery: |_, _, _, _, _, _| None,
             },
             &mut log,
         );
@@ -754,7 +763,7 @@ mod tests {
                 task_risk_projections: &projections,
                 build_workers: workers,
                 build_candidates: candidates,
-                evaluate_recovery: |_, _, _, _, _| None,
+                evaluate_recovery: |_, _, _, _, _, _| None,
             },
             &mut log,
         );
@@ -800,7 +809,7 @@ mod tests {
                 task_risk_projections: &projections,
                 build_workers: workers,
                 build_candidates: candidates,
-                evaluate_recovery: |_, _, _, _, _| None,
+                evaluate_recovery: |_, _, _, _, _, _| None,
             },
             &mut log,
         );
@@ -868,7 +877,7 @@ mod tests {
                 task_risk_projections: &[],
                 build_workers: workers,
                 build_candidates: two_candidates,
-                evaluate_recovery: |_, _, _, _, _| None,
+                evaluate_recovery: |_, _, _, _, _, _| None,
             },
             &mut log,
         );
@@ -918,13 +927,19 @@ mod tests {
                 task_risk_projections: &[],
                 build_workers: workers,
                 build_candidates: candidates,
-                evaluate_recovery: |state, mission, allocation, capability_context, _| {
+                evaluate_recovery: |state,
+                                    mission,
+                                    allocation,
+                                    capability_context,
+                                    dependency_context,
+                                    _| {
                     Some(autonomy_sim::evaluate_task_recovery_with_context(
                         state,
                         mission,
                         TaskRecoveryRiskState::Safe,
                         allocation,
                         capability_context,
+                        dependency_context,
                         ASSIGNMENT_ID,
                         TaskRecoveryMode::PreserveProgress,
                     ))

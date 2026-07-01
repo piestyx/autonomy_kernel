@@ -11,7 +11,7 @@ use autonomy_sim::{
     replan_for_risk_shift_with_context, schedule_next_action, task_recovery_decision_to_action,
     ActionPolicy, AllocationCandidateTask, AllocationResult, AllocationTaskPriority,
     AllocationWorker, AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
-    ControllerRiskState, Decision, DecisionKind, MissionContinuationCondition,
+    ControllerRiskState, Decision, DecisionKind, DependencyContext, MissionContinuationCondition,
     MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus, MissionRiskLevel,
     MissionSafetyPriority, Objective, ObjectiveKind, ResourceKind, ResourceNode,
     RiskReplanningInput, ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus, TaskKind,
@@ -700,8 +700,8 @@ fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBra
             mission_pack_mine_task(MissionPackKind::CapabilityReassignment),
             AllocationTaskPriority::Primary,
         )];
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let result = execute_controller_tick(
             &state,
             &mut log,
@@ -710,6 +710,7 @@ fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBra
                 risk: ControllerRiskState::Nominal,
                 allocation: &allocation,
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: &policy,
                 task_risk_projections: &mission_pack_task_risk_projections(
@@ -726,8 +727,8 @@ fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBra
         let mission = mission_pack_mission(&state, &goal, &telemetry);
         let workers = mission_pack_workers(&state, MissionPackKind::CapabilityReassignment);
         let candidates: [AllocationCandidateTask; 0] = [];
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let result = execute_controller_tick(
             &state,
             &mut log,
@@ -736,6 +737,7 @@ fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBra
                 risk: ControllerRiskState::Unsafe,
                 allocation: &allocation,
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: &policy,
                 task_risk_projections: &mission_pack_task_risk_projections(
@@ -756,14 +758,15 @@ fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBra
             mission_pack_mine_task(MissionPackKind::CapabilityReassignment),
             AllocationTaskPriority::Primary,
         )];
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let recovery = evaluate_task_recovery_with_context(
             &state,
             &mission,
             TaskRecoveryRiskState::Safe,
             &allocation,
             &capability_context,
+            &dependency_context,
             CAPABILITY_ASSIGNMENT_ONE_ID,
             TaskRecoveryMode::RestartRequired,
         );
@@ -871,8 +874,8 @@ fn run_recovery_shaped_autonomy_branch(
             mission_pack_mine_task(kind),
             AllocationTaskPriority::Primary,
         )];
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let result = execute_controller_tick(
             &state,
             &mut log,
@@ -881,6 +884,7 @@ fn run_recovery_shaped_autonomy_branch(
                 risk: ControllerRiskState::Nominal,
                 allocation: &allocation,
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: &policy,
                 task_risk_projections: &mission_pack_task_risk_projections(kind),
@@ -893,6 +897,7 @@ fn run_recovery_shaped_autonomy_branch(
     if max_steps >= 2 {
         let mission = mission_pack_mission(&state, &goal, &telemetry);
         let capability_context = CapabilityContext::default();
+        let dependency_context = DependencyContext::default();
         let result = execute_controller_tick(
             &state,
             &mut log,
@@ -901,6 +906,7 @@ fn run_recovery_shaped_autonomy_branch(
                 risk: ControllerRiskState::Nominal,
                 allocation: &empty_allocation(),
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: &policy,
                 task_risk_projections: &mission_pack_task_risk_projections(kind),
@@ -914,6 +920,7 @@ fn run_recovery_shaped_autonomy_branch(
         telemetry.terrain_stability = TerrainStability::Unsafe;
         let mission = mission_pack_mission(&state, &goal, &telemetry);
         let capability_context = CapabilityContext::default();
+        let dependency_context = DependencyContext::default();
         let result = execute_controller_tick(
             &state,
             &mut log,
@@ -922,6 +929,7 @@ fn run_recovery_shaped_autonomy_branch(
                 risk: ControllerRiskState::Unsafe,
                 allocation: &empty_allocation(),
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: &policy,
                 task_risk_projections: &mission_pack_task_risk_projections(kind),
@@ -936,14 +944,15 @@ fn run_recovery_shaped_autonomy_branch(
         let mission = mission_pack_mission(&state, &goal, &telemetry);
         let workers = mission_pack_workers(&state, kind);
         let candidates: [AllocationCandidateTask; 0] = [];
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let recovery = evaluate_task_recovery_with_context(
             &state,
             &mission,
             TaskRecoveryRiskState::Safe,
             &allocation,
             &capability_context,
+            &dependency_context,
             mission_pack_primary_assignment_id(kind),
             TaskRecoveryMode::PreserveProgress,
         );
@@ -1065,6 +1074,7 @@ fn progress_active_task_and_deposit(
                 risk: controller_risk_from_telemetry(telemetry),
                 allocation: &empty_allocation(),
                 capability_context: &CapabilityContext::default(),
+                dependency_context: &DependencyContext::default(),
                 telemetry,
                 policy,
                 task_risk_projections: &[TaskRiskProjection {
@@ -1146,16 +1156,23 @@ fn empty_allocation() -> AllocationResult {
     }
 }
 
-fn allocate_with_capability_context(
+fn allocate_with_contexts(
     state: &WorldState,
     mission: &autonomy_sim::MissionEvaluation,
     workers: &[AllocationWorker],
     candidates: &[AllocationCandidateTask],
-) -> (CapabilityContext, AllocationResult) {
+) -> (CapabilityContext, DependencyContext, AllocationResult) {
     let capability_context = CapabilityContext::from_allocation_inputs(workers, candidates);
-    let allocation =
-        allocate_resources_with_context(state, mission, workers, candidates, &capability_context);
-    (capability_context, allocation)
+    let dependency_context = DependencyContext::from_candidate_tasks(candidates);
+    let allocation = allocate_resources_with_context(
+        state,
+        mission,
+        workers,
+        candidates,
+        &capability_context,
+        &dependency_context,
+    );
+    (capability_context, dependency_context, allocation)
 }
 
 fn mission_pack_world() -> WorldState {
@@ -1280,6 +1297,7 @@ fn mission_pack_mine_candidate(
         task,
         required_worker_role: WorkerRole::Miner,
         requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+        dependencies: vec![],
         priority,
         blocked: false,
         unsafe_to_allocate: false,
@@ -1389,8 +1407,8 @@ fn mission_pack_phase_sequence() -> Vec<autonomy_sim::MissionPhase> {
         mission_pack_mine_task(MissionPackKind::PhaseTransition),
         AllocationTaskPriority::Primary,
     )];
-    let (capability_context, allocation) =
-        allocate_with_capability_context(&state, &mission, &workers, &candidates);
+    let (capability_context, dependency_context, allocation) =
+        allocate_with_contexts(&state, &mission, &workers, &candidates);
     phases.push(mission_pack_phase(&state, &mission, &allocation, None, &telemetry).phase);
 
     let result = execute_controller_tick(
@@ -1401,6 +1419,7 @@ fn mission_pack_phase_sequence() -> Vec<autonomy_sim::MissionPhase> {
             risk: ControllerRiskState::Nominal,
             allocation: &allocation,
             capability_context: &capability_context,
+            dependency_context: &dependency_context,
             telemetry: &telemetry,
             policy: &policy,
             task_risk_projections: &mission_pack_task_risk_projections(
@@ -1424,6 +1443,7 @@ fn mission_pack_phase_sequence() -> Vec<autonomy_sim::MissionPhase> {
             risk: ControllerRiskState::Unsafe,
             allocation: &empty_allocation(),
             capability_context: &CapabilityContext::default(),
+            dependency_context: &DependencyContext::default(),
             telemetry: &telemetry,
             policy: &policy,
             task_risk_projections: &mission_pack_task_risk_projections(
@@ -1440,6 +1460,7 @@ fn mission_pack_phase_sequence() -> Vec<autonomy_sim::MissionPhase> {
         TaskRecoveryRiskState::Safe,
         &empty_allocation(),
         &CapabilityContext::default(),
+        &DependencyContext::default(),
         PHASE_ASSIGNMENT_ONE_ID,
         TaskRecoveryMode::PreserveProgress,
     );
@@ -1911,13 +1932,14 @@ fn run_latency_critical_autonomy_branch(max_steps: u32) -> ComparativeBranchResu
         );
         let workers = latency_critical_workers(&state);
         let candidates = latency_critical_candidates(&state);
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let replanning = replan_for_risk_shift_with_context(
             &state,
             &mission,
             &allocation,
             &capability_context,
+            &dependency_context,
             RiskReplanningInput {
                 current_tick: state.tick,
                 previous_risk,
@@ -2188,8 +2210,8 @@ fn run_multi_risk_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
                 );
                 let workers = multi_risk_workers(&state);
                 let candidates = multi_risk_candidates(&state);
-                let (capability_context, allocation) =
-                    allocate_with_capability_context(&state, &mission, &workers, &candidates);
+                let (capability_context, dependency_context, allocation) =
+                    allocate_with_contexts(&state, &mission, &workers, &candidates);
                 let projections = multi_risk_task_risk_projections();
                 let result = execute_controller_tick(
                     &state,
@@ -2199,6 +2221,7 @@ fn run_multi_risk_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
                         risk: controller_risk_from_telemetry(&telemetry),
                         allocation: &allocation,
                         capability_context: &capability_context,
+                        dependency_context: &dependency_context,
                         telemetry: &telemetry,
                         policy: &policy,
                         task_risk_projections: &projections,
@@ -2264,8 +2287,8 @@ fn run_multi_risk_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
         );
         let workers = multi_risk_workers(&state);
         let candidates = multi_risk_candidates(&state);
-        let (capability_context, allocation) =
-            allocate_with_capability_context(&state, &mission, &workers, &candidates);
+        let (capability_context, dependency_context, allocation) =
+            allocate_with_contexts(&state, &mission, &workers, &candidates);
         let projections = multi_risk_task_risk_projections();
         let result = execute_controller_tick(
             &state,
@@ -2275,6 +2298,7 @@ fn run_multi_risk_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
                 risk: controller_risk_from_telemetry(&telemetry),
                 allocation: &allocation,
                 capability_context: &capability_context,
+                dependency_context: &dependency_context,
                 telemetry: &telemetry,
                 policy: &policy,
                 task_risk_projections: &projections,
@@ -2597,6 +2621,7 @@ fn latency_critical_candidates(state: &WorldState) -> Vec<AllocationCandidateTas
             task: latency_critical_task_one(),
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Primary,
             blocked: state
                 .task_executions
@@ -2608,6 +2633,7 @@ fn latency_critical_candidates(state: &WorldState) -> Vec<AllocationCandidateTas
             task: latency_critical_task_two(),
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Secondary,
             blocked: task_one_in_progress
                 || state
@@ -2887,14 +2913,15 @@ fn multi_risk_recovery_action(
     );
     let workers = multi_risk_workers(state);
     let candidates = multi_risk_candidates(state);
-    let (capability_context, allocation) =
-        allocate_with_capability_context(state, &mission, &workers, &candidates);
+    let (capability_context, dependency_context, allocation) =
+        allocate_with_contexts(state, &mission, &workers, &candidates);
     let recovery = evaluate_task_recovery_with_context(
         state,
         &mission,
         TaskRecoveryRiskState::Safe,
         &allocation,
         &capability_context,
+        &dependency_context,
         assignment_id,
         TaskRecoveryMode::PreserveProgress,
     );
@@ -2945,6 +2972,7 @@ fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
             task: multi_risk_task_one(),
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Primary,
             blocked: state
                 .task_executions
@@ -2956,6 +2984,7 @@ fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
             task: multi_risk_task_two(),
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Secondary,
             blocked: assignment_one_active
                 || state
@@ -2968,6 +2997,7 @@ fn multi_risk_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
             task: multi_risk_task_three(),
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority: AllocationTaskPriority::Secondary,
             blocked: !worker_two_carrying
                 || state

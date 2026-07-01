@@ -4,8 +4,9 @@ use autonomy_core::{AssignmentId, ResourceNodeId, StorageId, TaskId, WorkerId};
 
 use crate::{
     Assignment, CapabilityContext, CapabilityContextEvaluation, CapabilityContextReason,
-    CapabilityRequirement, MissionEvaluation, MissionGoalStatus, Task, TaskExecutionStatus,
-    TaskKind, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+    CapabilityRequirement, DependencyContext, MissionEvaluation, MissionGoalStatus, Task,
+    TaskDependency, TaskDependencyStatus, TaskExecutionStatus, TaskKind, WorkerCapability,
+    WorkerRole, WorkerStatus, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +42,7 @@ pub struct AllocationCandidateTask {
     pub task: Task,
     pub required_worker_role: WorkerRole,
     pub requirements: Vec<CapabilityRequirement>,
+    pub dependencies: Vec<TaskDependency>,
     pub priority: AllocationTaskPriority,
     pub blocked: bool,
     pub unsafe_to_allocate: bool,
@@ -53,6 +55,7 @@ pub struct ResourceAllocation {
     pub asset: AllocationAsset,
     pub worker_capabilities: Vec<WorkerCapability>,
     pub task_requirements: Vec<CapabilityRequirement>,
+    pub dependencies: Vec<TaskDependency>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +66,9 @@ pub enum AllocationSkipReason {
     TaskBlocked,
     TaskUnsafe,
     AssetUnavailable,
+    DependencyPending,
+    DependencyBlocked,
+    DependencyInvalid,
     MissingCapabilityMetadata,
     IncompatibleCapability,
     NoEligibleWorker,
@@ -88,12 +94,14 @@ pub fn allocate_resources(
     candidate_tasks: &[AllocationCandidateTask],
 ) -> AllocationResult {
     let capability_context = CapabilityContext::from_allocation_inputs(workers, candidate_tasks);
+    let dependency_context = DependencyContext::from_candidate_tasks(candidate_tasks);
     allocate_resources_with_context(
         state,
         mission,
         workers,
         candidate_tasks,
         &capability_context,
+        &dependency_context,
     )
 }
 
@@ -103,6 +111,7 @@ pub fn allocate_resources_with_context(
     workers: &[AllocationWorker],
     candidate_tasks: &[AllocationCandidateTask],
     capability_context: &CapabilityContext,
+    dependency_context: &DependencyContext,
 ) -> AllocationResult {
     let mut ordered_workers = workers.to_vec();
     ordered_workers.sort_by_key(|worker| (worker_role_rank(worker.role), worker.worker_id));
@@ -141,6 +150,24 @@ pub fn allocate_resources_with_context(
             if !asset_is_available(state, &candidate.task.kind) {
                 skipped.push(candidate.skip(AllocationSkipReason::AssetUnavailable));
                 continue;
+            }
+            match dependency_context
+                .evaluate_assignment(state, candidate.assignment_id)
+                .status
+            {
+                TaskDependencyStatus::Satisfied => {}
+                TaskDependencyStatus::Pending => {
+                    skipped.push(candidate.skip(AllocationSkipReason::DependencyPending));
+                    continue;
+                }
+                TaskDependencyStatus::Blocked => {
+                    skipped.push(candidate.skip(AllocationSkipReason::DependencyBlocked));
+                    continue;
+                }
+                TaskDependencyStatus::Invalid => {
+                    skipped.push(candidate.skip(AllocationSkipReason::DependencyInvalid));
+                    continue;
+                }
             }
 
             let structurally_eligible_workers = ordered_workers
@@ -202,6 +229,7 @@ pub fn allocate_resources_with_context(
                 asset: candidate.asset(),
                 worker_capabilities,
                 task_requirements,
+                dependencies: candidate.dependencies.clone(),
             });
         }
 
@@ -281,10 +309,10 @@ mod tests {
 
     use crate::{
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
-        evaluate_mission_goal, CapabilityRequirement, MissionContinuationCondition,
-        MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionRiskLevel,
-        MissionSafetyPriority, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
-        WorkerCapability, WorldState,
+        evaluate_mission_goal, CapabilityRequirement, DependencyId, DependencyRequirementStatus,
+        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
+        MissionRiskLevel, MissionSafetyPriority, Task, TaskDependency, TaskDuration, TaskExecution,
+        TaskExecutionStatus, TaskKind, WorkerCapability, WorldState,
     };
 
     use super::{
@@ -443,9 +471,18 @@ mod tests {
             },
             required_worker_role: WorkerRole::Miner,
             requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
             priority,
             blocked: false,
             unsafe_to_allocate: false,
+        }
+    }
+
+    fn completed_dependency(prerequisite_assignment: u64) -> TaskDependency {
+        TaskDependency {
+            id: DependencyId::new(prerequisite_assignment),
+            prerequisite_assignment_id: assignment_id(prerequisite_assignment),
+            required_status: DependencyRequirementStatus::Completed,
         }
     }
 
@@ -602,6 +639,22 @@ mod tests {
         assert_eq!(
             result.skipped[0].reason,
             AllocationSkipReason::IncompatibleCapability
+        );
+    }
+
+    #[test]
+    fn allocation_excludes_dependency_blocked_candidates() {
+        let state = base_world();
+        let mut candidate = mine_candidate(10, 10, 1, AllocationTaskPriority::Primary);
+        candidate.dependencies = vec![completed_dependency(99)];
+
+        let result = allocate_resources(&state, &mission_eval(&state), &workers(), &[candidate]);
+
+        assert_eq!(result.allocations, Vec::new());
+        assert_eq!(result.skipped.len(), 1);
+        assert_eq!(
+            result.skipped[0].reason,
+            AllocationSkipReason::DependencyInvalid
         );
     }
 

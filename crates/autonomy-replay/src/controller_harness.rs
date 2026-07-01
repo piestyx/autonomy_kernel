@@ -2,8 +2,8 @@ use autonomy_core::{AssignmentId, SimError, Tick};
 use autonomy_sim::{
     control_decision_to_action, evaluate_local_autonomy_with_context, ActionPolicy,
     AllocationResult, CapabilityContext, ControllerDecisionReason, ControllerDecisionType,
-    ControllerRiskState, LocalAutonomyDecision, MissionEvaluation, PolicyError, WorkerAction,
-    WorldState,
+    ControllerRiskState, DependencyContext, LocalAutonomyDecision, MissionEvaluation, PolicyError,
+    WorkerAction, WorldState,
 };
 
 use crate::{
@@ -27,6 +27,7 @@ pub struct ControllerExecutionInput<'a> {
     pub risk: ControllerRiskState,
     pub allocation: &'a AllocationResult,
     pub capability_context: &'a CapabilityContext,
+    pub dependency_context: &'a DependencyContext,
     pub telemetry: &'a TelemetryState,
     pub policy: &'a ActionPolicy,
     pub task_risk_projections: &'a [TaskRiskProjection],
@@ -71,6 +72,7 @@ pub fn execute_controller_tick(
         input.risk,
         input.allocation,
         input.capability_context,
+        input.dependency_context,
     )
     .decisions;
     decisions.sort_by_key(decision_sort_key);
@@ -266,11 +268,11 @@ mod tests {
     use autonomy_sim::{
         evaluate_mission_goal, ActionPolicy, AllocationAsset, AllocationResult, Assignment,
         CapabilityContext, CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
-        ControllerRiskState, LocalAutonomyDecision, MissionContinuationCondition,
-        MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionRiskLevel,
-        MissionSafetyPriority, PolicyError, ResourceAllocation, ResourceKind, ResourceNode,
-        Storage, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, Worker,
-        WorkerAction, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+        ControllerRiskState, DependencyContext, LocalAutonomyDecision,
+        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
+        MissionRiskLevel, MissionSafetyPriority, PolicyError, ResourceAllocation, ResourceKind,
+        ResourceNode, Storage, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
+        Worker, WorkerAction, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
     };
 
     use crate::{
@@ -393,6 +395,7 @@ mod tests {
             asset: AllocationAsset::ResourceNode(node_id(1)),
             worker_capabilities: vec![WorkerCapability::Mine],
             task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
         }
     }
 
@@ -407,10 +410,12 @@ mod tests {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn input<'a>(
         mission: &'a autonomy_sim::MissionEvaluation,
         allocation: &'a AllocationResult,
         capability_context: &'a CapabilityContext,
+        dependency_context: &'a DependencyContext,
         telemetry: &'a TelemetryState,
         policy: &'a ActionPolicy,
         projections: &'a [TaskRiskProjection],
@@ -421,6 +426,7 @@ mod tests {
             risk,
             allocation,
             capability_context,
+            dependency_context,
             telemetry,
             policy,
             task_risk_projections: projections,
@@ -442,6 +448,7 @@ mod tests {
         let policy = ActionPolicy::default();
         let projections = vec![projection(10, 1)];
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let mut log = EventLog::new();
 
         let result = execute_controller_tick(
@@ -451,6 +458,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,
@@ -487,6 +495,7 @@ mod tests {
         let policy = ActionPolicy::default();
         let projections = vec![projection(10, 1)];
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let mut log = EventLog::new();
 
         let result = execute_controller_tick(
@@ -496,6 +505,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,
@@ -532,6 +542,7 @@ mod tests {
         let telemetry = TelemetryState::default();
         let policy = ActionPolicy::default();
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let mut log = EventLog::new();
 
         let result = execute_controller_tick(
@@ -541,6 +552,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &[],
@@ -582,6 +594,7 @@ mod tests {
         let policy = ActionPolicy::default();
         let projections = vec![projection(10, 1)];
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let mut log = EventLog::new();
 
         let result = execute_controller_tick(
@@ -591,6 +604,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,
@@ -628,6 +642,7 @@ mod tests {
         let policy = ActionPolicy::default();
         let projections = vec![projection(10, 999)];
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let mut log = EventLog::new();
 
         let result = execute_controller_tick(
@@ -637,6 +652,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,
@@ -672,6 +688,7 @@ mod tests {
             ..ActionPolicy::default()
         };
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let decision = LocalAutonomyDecision {
             decision: ControllerDecisionType::NoOp,
             reason: ControllerDecisionReason::NoEligibleWork,
@@ -685,6 +702,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &[],
@@ -727,6 +745,7 @@ mod tests {
         let policy = ActionPolicy::default();
         let projections = vec![projection(20, 2), projection(10, 1)];
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
         let mut log = EventLog::new();
 
         let result = execute_controller_tick(
@@ -736,6 +755,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,
@@ -768,6 +788,7 @@ mod tests {
         let policy = ActionPolicy::default();
         let projections = vec![projection(10, 1)];
         let capability_context = CapabilityContext::from_allocation_result(&allocation);
+        let dependency_context = DependencyContext::from_allocation_result(&allocation);
 
         let mut first_log = EventLog::new();
         let first = execute_controller_tick(
@@ -777,6 +798,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,
@@ -792,6 +814,7 @@ mod tests {
                 &mission,
                 &allocation,
                 &capability_context,
+                &dependency_context,
                 &telemetry,
                 &policy,
                 &projections,

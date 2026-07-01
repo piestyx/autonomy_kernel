@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use autonomy_core::{AssignmentId, TaskId, WorkerId};
 
 use crate::{
-    AllocationResult, CapabilityContext, CapabilityContextEvaluation, MissionEvaluation,
-    MissionGoalStatus, ResourceAllocation, TaskDuration, TaskExecution, TaskExecutionStatus,
-    WorkerAction, WorkerStatus, WorldState,
+    AllocationResult, CapabilityContext, CapabilityContextEvaluation, DependencyContext,
+    MissionEvaluation, MissionGoalStatus, ResourceAllocation, TaskDependencyStatus, TaskDuration,
+    TaskExecution, TaskExecutionStatus, WorkerAction, WorkerStatus, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,9 @@ pub enum TaskRecoveryReason {
     MissionSatisfied,
     MissionBlocked,
     MissionUnsafe,
+    DependencyPending,
+    DependencyBlocked,
+    DependencyInvalid,
     AbortedTerminal,
     AlreadyInProgress,
     AlreadyCompleted,
@@ -88,23 +91,27 @@ pub fn evaluate_task_recovery(
     mode: TaskRecoveryMode,
 ) -> TaskRecoveryDecision {
     let capability_context = CapabilityContext::from_allocation_result(allocation);
+    let dependency_context = DependencyContext::from_allocation_result(allocation);
     evaluate_task_recovery_with_context(
         state,
         mission,
         risk,
         allocation,
         &capability_context,
+        &dependency_context,
         assignment_id,
         mode,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate_task_recovery_with_context(
     state: &WorldState,
     mission: &MissionEvaluation,
     risk: TaskRecoveryRiskState,
     allocation: &AllocationResult,
     capability_context: &CapabilityContext,
+    dependency_context: &DependencyContext,
     assignment_id: AssignmentId,
     mode: TaskRecoveryMode,
 ) -> TaskRecoveryDecision {
@@ -171,11 +178,48 @@ pub fn evaluate_task_recovery_with_context(
         );
     }
 
+    if dependency_context
+        .task_dependencies(assignment_id)
+        .is_some()
+    {
+        match dependency_context
+            .evaluate_assignment(state, assignment_id)
+            .status
+        {
+            TaskDependencyStatus::Satisfied => {}
+            TaskDependencyStatus::Pending => {
+                return wait(
+                    assignment_id,
+                    ResumeEligibility::Ineligible(TaskRecoveryReason::DependencyPending),
+                    ReplacementRequirement::Required(TaskRecoveryReason::DependencyPending),
+                    TaskRecoveryReason::DependencyPending,
+                );
+            }
+            TaskDependencyStatus::Blocked => {
+                return no_op(
+                    assignment_id,
+                    ResumeEligibility::Ineligible(TaskRecoveryReason::DependencyBlocked),
+                    ReplacementRequirement::Required(TaskRecoveryReason::DependencyBlocked),
+                    TaskRecoveryReason::DependencyBlocked,
+                );
+            }
+            TaskDependencyStatus::Invalid => {
+                return no_op(
+                    assignment_id,
+                    ResumeEligibility::Ineligible(TaskRecoveryReason::DependencyInvalid),
+                    ReplacementRequirement::Required(TaskRecoveryReason::DependencyInvalid),
+                    TaskRecoveryReason::DependencyInvalid,
+                );
+            }
+        }
+    }
+
     if mode == TaskRecoveryMode::RestartRequired {
         return replacement_or_wait(
             state,
             allocation,
             capability_context,
+            dependency_context,
             execution,
             ResumeEligibility::Ineligible(TaskRecoveryReason::RestartRequired),
             ReplacementRequirement::Required(TaskRecoveryReason::RestartRequired),
@@ -198,6 +242,7 @@ pub fn evaluate_task_recovery_with_context(
             state,
             allocation,
             capability_context,
+            dependency_context,
             execution,
             ResumeEligibility::Ineligible(TaskRecoveryReason::WorkerDisabled),
             ReplacementRequirement::Required(TaskRecoveryReason::WorkerDisabled),
@@ -207,6 +252,7 @@ pub fn evaluate_task_recovery_with_context(
             state,
             allocation,
             capability_context,
+            dependency_context,
             execution,
             ResumeEligibility::Ineligible(TaskRecoveryReason::WorkerUnavailable),
             ReplacementRequirement::Required(TaskRecoveryReason::WorkerUnavailable),
@@ -240,10 +286,12 @@ pub fn task_recovery_decision_to_action(decision: &TaskRecoveryDecision) -> Opti
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn replacement_or_wait(
     state: &WorldState,
     allocation: &AllocationResult,
     capability_context: &CapabilityContext,
+    dependency_context: &DependencyContext,
     execution: &TaskExecution,
     resume: ResumeEligibility,
     replacement: ReplacementRequirement,
@@ -253,6 +301,7 @@ fn replacement_or_wait(
         state,
         allocation,
         capability_context,
+        dependency_context,
         execution.task_id,
         execution.assignment_id,
     ) {
@@ -280,6 +329,7 @@ fn replacement_allocation(
     state: &WorldState,
     allocation: &AllocationResult,
     capability_context: &CapabilityContext,
+    dependency_context: &DependencyContext,
     task_id: TaskId,
     original_assignment_id: AssignmentId,
 ) -> Option<ResourceAllocation> {
@@ -307,6 +357,12 @@ fn replacement_allocation(
                         candidate.assignment.id
                     ),
                     CapabilityContextEvaluation::Compatible { .. }
+                )
+                && matches!(
+                    dependency_context
+                        .evaluate_assignment(state, candidate.assignment.id)
+                        .status,
+                    TaskDependencyStatus::Satisfied
                 )
         })
         .filter_map(|candidate| {
@@ -387,10 +443,10 @@ mod tests {
         apply_action,
         entity::{ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus},
         evaluate_mission_goal, AllocationAsset, AllocationResult, Assignment,
-        CapabilityRequirement, MissionContinuationCondition, MissionExecutionDisposition,
-        MissionGoal, MissionGoalKind, MissionRiskLevel, MissionSafetyPriority, ResourceAllocation,
-        Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, WorkerCapability,
-        WorldState,
+        CapabilityRequirement, DependencyId, DependencyRequirementStatus,
+        MissionContinuationCondition, MissionExecutionDisposition, MissionGoal, MissionGoalKind,
+        MissionRiskLevel, MissionSafetyPriority, ResourceAllocation, Task, TaskDependency,
+        TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind, WorkerCapability, WorldState,
     };
 
     use super::{
@@ -511,6 +567,15 @@ mod tests {
             asset: AllocationAsset::ResourceNode(node_id(1)),
             worker_capabilities: vec![WorkerCapability::Mine],
             task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
+        }
+    }
+
+    fn completed_dependency(prerequisite_assignment: u64) -> TaskDependency {
+        TaskDependency {
+            id: DependencyId::new(prerequisite_assignment),
+            prerequisite_assignment_id: assignment_id(prerequisite_assignment),
+            required_status: DependencyRequirementStatus::Completed,
         }
     }
 
@@ -714,6 +779,41 @@ mod tests {
             }
             other => panic!("expected compatible replacement, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn recovery_respects_dependency_invalidity() {
+        let mut state = base_world();
+        state
+            .task_executions
+            .insert(assignment_id(10), interrupted_execution());
+        let mut blocked_allocation = allocation(10, 1);
+        blocked_allocation.dependencies = vec![completed_dependency(99)];
+
+        let decision = evaluate_task_recovery(
+            &state,
+            &mission_eval(&state, MissionRiskLevel::Nominal),
+            TaskRecoveryRiskState::Safe,
+            &AllocationResult {
+                allocations: vec![blocked_allocation],
+                skipped: Vec::new(),
+            },
+            assignment_id(10),
+            TaskRecoveryMode::PreserveProgress,
+        );
+
+        assert_eq!(
+            decision.resume,
+            ResumeEligibility::Ineligible(TaskRecoveryReason::DependencyInvalid)
+        );
+        assert_eq!(
+            decision.replacement,
+            ReplacementRequirement::Required(TaskRecoveryReason::DependencyInvalid)
+        );
+        assert!(matches!(
+            decision.decision,
+            TaskRecoveryDecisionType::NoOp { .. }
+        ));
     }
 
     #[test]
