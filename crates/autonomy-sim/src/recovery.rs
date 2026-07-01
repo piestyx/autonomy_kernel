@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use autonomy_core::{AssignmentId, TaskId, WorkerId};
 
 use crate::{
-    evaluate_capability_compatibility, AllocationResult, CapabilityCompatibility,
-    MissionEvaluation, MissionGoalStatus, ResourceAllocation, TaskDuration, TaskExecution,
-    TaskExecutionStatus, WorkerAction, WorkerStatus, WorldState,
+    AllocationResult, CapabilityContext, CapabilityContextEvaluation, MissionEvaluation,
+    MissionGoalStatus, ResourceAllocation, TaskDuration, TaskExecution, TaskExecutionStatus,
+    WorkerAction, WorkerStatus, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +87,27 @@ pub fn evaluate_task_recovery(
     assignment_id: AssignmentId,
     mode: TaskRecoveryMode,
 ) -> TaskRecoveryDecision {
+    let capability_context = CapabilityContext::from_allocation_result(allocation);
+    evaluate_task_recovery_with_context(
+        state,
+        mission,
+        risk,
+        allocation,
+        &capability_context,
+        assignment_id,
+        mode,
+    )
+}
+
+pub fn evaluate_task_recovery_with_context(
+    state: &WorldState,
+    mission: &MissionEvaluation,
+    risk: TaskRecoveryRiskState,
+    allocation: &AllocationResult,
+    capability_context: &CapabilityContext,
+    assignment_id: AssignmentId,
+    mode: TaskRecoveryMode,
+) -> TaskRecoveryDecision {
     let Some(execution) = state.task_executions.get(&assignment_id) else {
         return no_op(
             assignment_id,
@@ -154,6 +175,7 @@ pub fn evaluate_task_recovery(
         return replacement_or_wait(
             state,
             allocation,
+            capability_context,
             execution,
             ResumeEligibility::Ineligible(TaskRecoveryReason::RestartRequired),
             ReplacementRequirement::Required(TaskRecoveryReason::RestartRequired),
@@ -175,6 +197,7 @@ pub fn evaluate_task_recovery(
         Some(_) => replacement_or_wait(
             state,
             allocation,
+            capability_context,
             execution,
             ResumeEligibility::Ineligible(TaskRecoveryReason::WorkerDisabled),
             ReplacementRequirement::Required(TaskRecoveryReason::WorkerDisabled),
@@ -183,6 +206,7 @@ pub fn evaluate_task_recovery(
         None => replacement_or_wait(
             state,
             allocation,
+            capability_context,
             execution,
             ResumeEligibility::Ineligible(TaskRecoveryReason::WorkerUnavailable),
             ReplacementRequirement::Required(TaskRecoveryReason::WorkerUnavailable),
@@ -219,6 +243,7 @@ pub fn task_recovery_decision_to_action(decision: &TaskRecoveryDecision) -> Opti
 fn replacement_or_wait(
     state: &WorldState,
     allocation: &AllocationResult,
+    capability_context: &CapabilityContext,
     execution: &TaskExecution,
     resume: ResumeEligibility,
     replacement: ReplacementRequirement,
@@ -227,6 +252,7 @@ fn replacement_or_wait(
     if let Some(replacement_allocation) = replacement_allocation(
         state,
         allocation,
+        capability_context,
         execution.task_id,
         execution.assignment_id,
     ) {
@@ -253,6 +279,7 @@ fn replacement_or_wait(
 fn replacement_allocation(
     state: &WorldState,
     allocation: &AllocationResult,
+    capability_context: &CapabilityContext,
     task_id: TaskId,
     original_assignment_id: AssignmentId,
 ) -> Option<ResourceAllocation> {
@@ -275,14 +302,30 @@ fn replacement_allocation(
                     Some(worker) if worker.status == WorkerStatus::Active
                 )
                 && matches!(
-                    evaluate_capability_compatibility(
-                        &candidate.worker_capabilities,
-                        &candidate.task_requirements
+                    capability_context.evaluate_assignment(
+                        candidate.assignment.worker_id,
+                        candidate.assignment.id
                     ),
-                    CapabilityCompatibility::Compatible(_)
+                    CapabilityContextEvaluation::Compatible { .. }
                 )
         })
-        .cloned()
+        .filter_map(|candidate| {
+            match capability_context
+                .evaluate_assignment(candidate.assignment.worker_id, candidate.assignment.id)
+            {
+                CapabilityContextEvaluation::Compatible {
+                    worker_capabilities,
+                    task_requirements,
+                    ..
+                } => {
+                    let mut candidate = candidate.clone();
+                    candidate.worker_capabilities = worker_capabilities;
+                    candidate.task_requirements = task_requirements;
+                    Some(candidate)
+                }
+                CapabilityContextEvaluation::Incompatible { .. } => None,
+            }
+        })
         .collect::<Vec<_>>();
     candidates.sort_by_key(|candidate| {
         (

@@ -20,18 +20,20 @@ pub mod world;
 
 pub use action::WorkerAction;
 pub use allocation::{
-    allocate_resources, AllocationAsset, AllocationCandidateTask, AllocationResult, AllocationSkip,
-    AllocationSkipReason, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus,
-    ResourceAllocation,
+    allocate_resources, allocate_resources_with_context, AllocationAsset, AllocationCandidateTask,
+    AllocationResult, AllocationSkip, AllocationSkipReason, AllocationTaskPriority,
+    AllocationWorker, AllocationWorkerStatus, ResourceAllocation,
 };
 pub use assignment::{ActionContext, Assignment, CausalParent};
 pub use capability::{
     evaluate_capability_compatibility, CapabilityCompatibility, CapabilityCompatibilityReason,
-    CapabilityRequirement, WorkerCapability,
+    CapabilityContext, CapabilityContextEvaluation, CapabilityContextReason, CapabilityRequirement,
+    WorkerCapability,
 };
 pub use controller::{
-    control_decision_to_action, evaluate_local_autonomy, ControllerDecisionReason,
-    ControllerDecisionResult, ControllerDecisionType, ControllerRiskState, LocalAutonomyDecision,
+    control_decision_to_action, evaluate_local_autonomy, evaluate_local_autonomy_with_context,
+    ControllerDecisionReason, ControllerDecisionResult, ControllerDecisionType,
+    ControllerRiskState, LocalAutonomyDecision,
 };
 pub use entity::{
     CarriedResource, ResourceKind, ResourceNode, Storage, Worker, WorkerRole, WorkerStatus,
@@ -54,13 +56,14 @@ pub use proposal::{
     ProposalValidationError, ProposedObjective,
 };
 pub use recovery::{
-    evaluate_task_recovery, task_recovery_decision_to_action, ReplacementRequirement,
-    ResumeEligibility, TaskRecoveryDecision, TaskRecoveryDecisionType, TaskRecoveryMode,
-    TaskRecoveryReason, TaskRecoveryRiskState,
+    evaluate_task_recovery, evaluate_task_recovery_with_context, task_recovery_decision_to_action,
+    ReplacementRequirement, ResumeEligibility, TaskRecoveryDecision, TaskRecoveryDecisionType,
+    TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState,
 };
 pub use reducer::apply_action;
 pub use replanning::{
-    replan_for_risk_shift, RiskReplanningInput, RiskReplanningResult, RiskReplanningSummary,
+    replan_for_risk_shift, replan_for_risk_shift_with_context, RiskReplanningInput,
+    RiskReplanningResult, RiskReplanningSummary,
 };
 pub use scenario::{
     build_mining_bootstrap_world, mining_bootstrap_actions, mining_bootstrap_assignment,

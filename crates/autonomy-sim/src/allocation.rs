@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use autonomy_core::{AssignmentId, ResourceNodeId, StorageId, TaskId, WorkerId};
 
 use crate::{
-    evaluate_capability_compatibility, Assignment, CapabilityCompatibility, CapabilityRequirement,
-    MissionEvaluation, MissionGoalStatus, Task, TaskExecutionStatus, TaskKind, WorkerCapability,
-    WorkerRole, WorkerStatus, WorldState,
+    Assignment, CapabilityContext, CapabilityContextEvaluation, CapabilityContextReason,
+    CapabilityRequirement, MissionEvaluation, MissionGoalStatus, Task, TaskExecutionStatus,
+    TaskKind, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +63,7 @@ pub enum AllocationSkipReason {
     TaskBlocked,
     TaskUnsafe,
     AssetUnavailable,
+    MissingCapabilityMetadata,
     IncompatibleCapability,
     NoEligibleWorker,
 }
@@ -85,6 +86,23 @@ pub fn allocate_resources(
     mission: &MissionEvaluation,
     workers: &[AllocationWorker],
     candidate_tasks: &[AllocationCandidateTask],
+) -> AllocationResult {
+    let capability_context = CapabilityContext::from_allocation_inputs(workers, candidate_tasks);
+    allocate_resources_with_context(
+        state,
+        mission,
+        workers,
+        candidate_tasks,
+        &capability_context,
+    )
+}
+
+pub fn allocate_resources_with_context(
+    state: &WorldState,
+    mission: &MissionEvaluation,
+    workers: &[AllocationWorker],
+    candidate_tasks: &[AllocationCandidateTask],
+    capability_context: &CapabilityContext,
 ) -> AllocationResult {
     let mut ordered_workers = workers.to_vec();
     ordered_workers.sort_by_key(|worker| (worker_role_rank(worker.role), worker.worker_id));
@@ -139,17 +157,33 @@ pub fn allocate_resources(
                 })
                 .collect::<Vec<_>>();
 
-            let Some(worker) = structurally_eligible_workers.iter().find(|worker| {
-                matches!(
-                    evaluate_capability_compatibility(
-                        &worker.capabilities,
-                        &candidate.requirements
-                    ),
-                    CapabilityCompatibility::Compatible(_)
-                )
-            }) else {
+            let compatible_worker = structurally_eligible_workers.iter().find_map(|worker| {
+                match capability_context
+                    .evaluate_assignment(worker.worker_id, candidate.assignment_id)
+                {
+                    CapabilityContextEvaluation::Compatible {
+                        worker_capabilities,
+                        task_requirements,
+                        ..
+                    } => Some((worker, worker_capabilities, task_requirements)),
+                    CapabilityContextEvaluation::Incompatible { .. } => None,
+                }
+            });
+
+            let Some((worker, worker_capabilities, task_requirements)) = compatible_worker else {
                 let reason = if structurally_eligible_workers.is_empty() {
                     AllocationSkipReason::NoEligibleWorker
+                } else if structurally_eligible_workers.iter().any(|worker| {
+                    matches!(
+                        capability_context
+                            .evaluate_assignment(worker.worker_id, candidate.assignment_id),
+                        CapabilityContextEvaluation::Incompatible {
+                            reason: CapabilityContextReason::MissingWorkerMetadata { .. }
+                                | CapabilityContextReason::MissingTaskMetadata { .. },
+                        }
+                    )
+                }) {
+                    AllocationSkipReason::MissingCapabilityMetadata
                 } else {
                     AllocationSkipReason::IncompatibleCapability
                 };
@@ -166,8 +200,8 @@ pub fn allocate_resources(
                 },
                 task: candidate.task.clone(),
                 asset: candidate.asset(),
-                worker_capabilities: worker.capabilities.clone(),
-                task_requirements: candidate.requirements.clone(),
+                worker_capabilities,
+                task_requirements,
             });
         }
 

@@ -1,8 +1,9 @@
 use autonomy_core::{AssignmentId, Tick};
 
 use crate::{
-    evaluate_local_autonomy, AllocationResult, ControllerDecisionResult, ControllerDecisionType,
-    ControllerRiskState, LocalAutonomyDecision, MissionEvaluation, WorldState,
+    evaluate_local_autonomy_with_context, AllocationResult, CapabilityContext,
+    ControllerDecisionResult, ControllerDecisionType, ControllerRiskState, LocalAutonomyDecision,
+    MissionEvaluation, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,8 +37,24 @@ pub fn replan_for_risk_shift(
     allocation: &AllocationResult,
     input: RiskReplanningInput,
 ) -> RiskReplanningResult {
-    let ControllerDecisionResult { mut decisions } =
-        evaluate_local_autonomy(state, mission, input.current_risk, allocation);
+    let capability_context = CapabilityContext::from_allocation_result(allocation);
+    replan_for_risk_shift_with_context(state, mission, allocation, &capability_context, input)
+}
+
+pub fn replan_for_risk_shift_with_context(
+    state: &WorldState,
+    mission: &MissionEvaluation,
+    allocation: &AllocationResult,
+    capability_context: &CapabilityContext,
+    input: RiskReplanningInput,
+) -> RiskReplanningResult {
+    let ControllerDecisionResult { mut decisions } = evaluate_local_autonomy_with_context(
+        state,
+        mission,
+        input.current_risk,
+        allocation,
+        capability_context,
+    );
     decisions.sort_by_key(decision_sort_key);
 
     RiskReplanningResult {

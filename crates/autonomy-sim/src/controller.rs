@@ -1,8 +1,9 @@
 use autonomy_core::{AssignmentId, WorkerId};
 
 use crate::{
-    AllocationResult, MissionEvaluation, MissionGoalStatus, Task, TaskDuration, TaskExecution,
-    TaskExecutionStatus, TaskKind, WorkerAction, WorldState,
+    AllocationResult, CapabilityContext, CapabilityContextEvaluation, MissionEvaluation,
+    MissionGoalStatus, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
+    WorkerAction, WorldState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -63,6 +64,17 @@ pub fn evaluate_local_autonomy(
     risk: ControllerRiskState,
     allocation: &AllocationResult,
 ) -> ControllerDecisionResult {
+    let capability_context = CapabilityContext::from_allocation_result(allocation);
+    evaluate_local_autonomy_with_context(state, mission, risk, allocation, &capability_context)
+}
+
+pub fn evaluate_local_autonomy_with_context(
+    state: &WorldState,
+    mission: &MissionEvaluation,
+    risk: ControllerRiskState,
+    allocation: &AllocationResult,
+    capability_context: &CapabilityContext,
+) -> ControllerDecisionResult {
     let active = active_task_executions(state);
 
     if mission.status == MissionGoalStatus::Satisfied {
@@ -116,6 +128,15 @@ pub fn evaluate_local_autonomy(
         allocation
             .allocations
             .iter()
+            .filter(|allocation| {
+                matches!(
+                    capability_context.evaluate_assignment(
+                        allocation.assignment.worker_id,
+                        allocation.assignment.id
+                    ),
+                    CapabilityContextEvaluation::Compatible { .. }
+                )
+            })
             .map(|allocation| LocalAutonomyDecision {
                 decision: ControllerDecisionType::StartAllocatedWork {
                     assignment: allocation.assignment.clone(),
