@@ -51,7 +51,7 @@ pub use continuous_run::{
 pub use demo_report::{
     build_demo_report, export_demo_report_lines, export_demo_report_markdown,
     supported_demo_report_names, DemoBranchComparison, DemoBranchSummary, DemoProposalSummary,
-    DemoReport, DemoReportError, DemoReportStatus,
+    DemoReport, DemoReportError, DemoReportKind, DemoReportStatus, LatencyMissionEvidenceBundle,
 };
 pub use event_log::{
     assignment_for_action_event, events_for_assignment, parse_validate_and_record_proposal,

@@ -537,8 +537,8 @@ mod tests {
     #[test]
     fn demo_report_list_output_is_stable() {
         assert_eq!(
-            render_demo_report_list(&["latency-risk-demo"]),
-            "supported_demo_reports:\n- latency-risk-demo\n"
+            render_demo_report_list(&["latency-risk-demo", "latency-critical-mission-evidence",]),
+            "supported_demo_reports:\n- latency-risk-demo\n- latency-critical-mission-evidence\n"
         );
     }
 
@@ -590,8 +590,14 @@ mod tests {
                     purpose: "ignored",
                     primary_command: "ignored",
                 },
+                autonomy_replay::RunCatalogEntry {
+                    name: "latency-critical-mission-evidence",
+                    kind: autonomy_replay::RunKind::DemoReport,
+                    purpose: "ignored",
+                    primary_command: "ignored",
+                },
             ]),
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- multi-asset multi-worker-mining\n- comparative latency-critical-mission\n- demo-report latency-risk-demo\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- multi-asset multi-worker-mining\n- comparative latency-critical-mission\n- demo-report latency-risk-demo\n- demo-report latency-critical-mission-evidence\n"
         );
     }
 

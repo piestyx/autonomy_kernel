@@ -868,7 +868,10 @@ mod tests {
     fn list_demo_reports_output_is_stable() {
         let output = run_cli(["list-demo-reports"]).expect("list should succeed");
 
-        assert_eq!(output, "supported_demo_reports:\n- latency-risk-demo\n");
+        assert_eq!(
+            output,
+            "supported_demo_reports:\n- latency-risk-demo\n- latency-critical-mission-evidence\n"
+        );
     }
 
     #[test]
@@ -887,7 +890,7 @@ mod tests {
 
         assert_eq!(
             output,
-            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n"
+            "supported_runs:\n- fixed-scenario mining-bootstrap\n- fixed-scenario worker-failure\n- fixed-scenario policy-gate\n- fixed-scenario scheduled-mining\n- fixed-scenario proposal-adapter\n- continuous continuous-mining\n- latency latency-manual-mining\n- risk risk-shift-mining\n- comparative manual-vs-autonomy-risk\n- comparative latency-critical-mission\n- proposal bounded-proposal-risk\n- multi-asset multi-worker-mining\n- demo-report latency-risk-demo\n- demo-report latency-critical-mission-evidence\n"
         );
     }
 
@@ -1201,6 +1204,48 @@ mod tests {
     }
 
     #[test]
+    fn latency_critical_mission_evidence_markdown_output_is_deterministic() {
+        let first = run_cli([
+            "demo-report",
+            "latency-critical-mission-evidence",
+            "markdown",
+        ])
+        .expect("evidence bundle should render");
+        let second = run_cli([
+            "demo-report",
+            "latency-critical-mission-evidence",
+            "markdown",
+        ])
+        .expect("evidence bundle should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("# Evidence Bundle: Latency Critical Mission Evidence"));
+        assert!(first.contains("bundle_kind: evidence_bundle\n"));
+        assert!(first.contains("run_name: latency-critical-mission\n"));
+        assert!(first.contains("replay_verified: true\n"));
+        assert!(first.contains(
+            "objective_comparison: manual_failed_objective_autonomy_satisfied_objective\n"
+        ));
+        assert!(first.contains("interrupted_unsafe_work: true\n"));
+        assert!(first.contains("reassigned_safe_work: true\n"));
+    }
+
+    #[test]
+    fn latency_critical_mission_evidence_lines_output_is_deterministic() {
+        let first = run_cli(["demo-report", "latency-critical-mission-evidence", "lines"])
+            .expect("evidence bundle should render");
+        let second = run_cli(["demo-report", "latency-critical-mission-evidence", "lines"])
+            .expect("evidence bundle should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("bundle|name|latency-critical-mission-evidence\n"));
+        assert!(first.contains("bundle|run_name|latency-critical-mission\n"));
+        assert!(first.contains("manual|stop_reason|risk_blocked\n"));
+        assert!(first.contains("autonomy|stop_reason|objective_satisfied\n"));
+        assert!(first.contains("mitigation|objective_satisfied_after_mitigation|true\n"));
+    }
+
+    #[test]
     fn run_scenario_output_is_stable() {
         let output = run_cli(["run-scenario", "scheduled-mining"]).expect("scenario should run");
 
@@ -1360,6 +1405,21 @@ mod tests {
         assert!(first.contains("purpose: Side-by-side latency/risk demonstration report.\n"));
         assert!(first.contains(
             "primary_command: cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown\n"
+        ));
+    }
+
+    #[test]
+    fn show_run_latency_critical_mission_evidence_is_deterministic() {
+        let first = run_cli(["show-run", "latency-critical-mission-evidence"])
+            .expect("run catalog should render");
+        let second = run_cli(["show-run", "latency-critical-mission-evidence"])
+            .expect("run catalog should render");
+
+        assert_eq!(first, second);
+        assert!(first.contains("run: latency-critical-mission-evidence\n"));
+        assert!(first.contains("kind: demo-report\n"));
+        assert!(first.contains(
+            "purpose: Deterministic evidence bundle for the latency-critical mission comparison.\n"
         ));
     }
 
@@ -1655,6 +1715,8 @@ mod tests {
             run_cli(["validate-scenario-manifest", "scheduled-mining"])
                 .expect("manifest validation should render"),
             run_cli(["show-run", "latency-risk-demo"]).expect("run catalog should render"),
+            run_cli(["show-run", "latency-critical-mission-evidence"])
+                .expect("run catalog should render"),
         ] {
             assert!(!output.contains("/home/"));
             assert!(!output.contains("Projects/piestyx"));
@@ -1713,6 +1775,14 @@ mod tests {
             run_cli(["demo-report", "latency-risk-demo", "markdown"])
                 .expect("demo report should render"),
             run_cli(["demo-report", "latency-risk-demo", "lines"])
+                .expect("demo report should render"),
+            run_cli([
+                "demo-report",
+                "latency-critical-mission-evidence",
+                "markdown",
+            ])
+            .expect("demo report should render"),
+            run_cli(["demo-report", "latency-critical-mission-evidence", "lines"])
                 .expect("demo report should render"),
         ] {
             assert!(!output.contains("/home/"));

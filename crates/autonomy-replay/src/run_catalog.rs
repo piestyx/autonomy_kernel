@@ -15,6 +15,7 @@ const RUN_NAMES: &[&str] = &[
     "bounded-proposal-risk",
     "multi-worker-mining",
     "latency-risk-demo",
+    "latency-critical-mission-evidence",
 ];
 
 const RUN_CATALOG: &[RunCatalogEntry] = &[
@@ -97,6 +98,13 @@ const RUN_CATALOG: &[RunCatalogEntry] = &[
         kind: RunKind::DemoReport,
         purpose: "Side-by-side latency/risk demonstration report.",
         primary_command: "cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown",
+    },
+    RunCatalogEntry {
+        name: "latency-critical-mission-evidence",
+        kind: RunKind::DemoReport,
+        purpose: "Deterministic evidence bundle for the latency-critical mission comparison.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- demo-report latency-critical-mission-evidence markdown",
     },
 ];
 
@@ -184,6 +192,7 @@ mod tests {
                 "bounded-proposal-risk",
                 "multi-worker-mining",
                 "latency-risk-demo",
+                "latency-critical-mission-evidence",
             ]
         );
     }
@@ -232,6 +241,18 @@ mod tests {
         assert_eq!(
             entry.primary_command,
             "cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3"
+        );
+    }
+
+    #[test]
+    fn entry_lookup_returns_expected_latency_critical_evidence_bundle() {
+        let entry =
+            run_catalog_entry("latency-critical-mission-evidence").expect("entry should exist");
+
+        assert_eq!(entry.kind, RunKind::DemoReport);
+        assert_eq!(
+            entry.primary_command,
+            "cargo run -q -p autonomy-cli -- demo-report latency-critical-mission-evidence markdown"
         );
     }
 }
