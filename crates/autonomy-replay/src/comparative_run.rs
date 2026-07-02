@@ -13,13 +13,14 @@ use autonomy_sim::{
     AllocationCandidateTask, AllocationResult, AllocationTaskPriority, AllocationWorker,
     AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
     ControllerRiskState, Decision, DecisionKind, DependencyContext, MissionContinuationCondition,
-    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus, MissionRiskLevel,
-    MissionSafetyPriority, Objective, ObjectiveKind, PlanTemplate, PlanTemplateId,
-    PlanTemplateKind, ResourceKind, ResourceNode, RiskReplanningInput, ScheduleOutcome, Task,
-    TaskDuration, TaskExecutionStatus, TaskKind, TaskRecoveryMode, TaskRecoveryRiskState, Worker,
-    WorkerAction, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
-    MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID,
-    MINING_BOOTSTRAP_WORKER_ID,
+    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus,
+    MissionOutcomeStatus, MissionRiskLevel, MissionSafetyPriority, Objective, ObjectiveKind,
+    PlanTemplate, PlanTemplateId, PlanTemplateKind, ReplacementRequirement, ResourceKind,
+    ResourceNode, ResumeEligibility, RiskReplanningInput, ScheduleOutcome, Task, TaskDuration,
+    TaskExecutionStatus, TaskKind, TaskRecoveryDecision, TaskRecoveryDecisionType,
+    TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction,
+    WorkerCapability, WorkerRole, WorkerStatus, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+    MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
 };
 
 use crate::{
@@ -51,6 +52,9 @@ const MULTI_RISK_MISSION_NAME: &str = "multi-risk-mission";
 const CAPABILITY_REASSIGNMENT_MISSION_NAME: &str = "capability-reassignment-mission";
 const SEQUENTIAL_RECOVERY_MISSION_NAME: &str = "sequential-recovery-mission";
 const PHASE_TRANSITION_MISSION_NAME: &str = "phase-transition-mission";
+const TERMINAL_BLOCKED_MISSION_NAME: &str = "terminal-blocked-mission";
+const FAILED_OBJECTIVE_MISSION_NAME: &str = "failed-objective-mission";
+const TIMED_DEGRADED_MISSION_NAME: &str = "timed-degraded-mission";
 const COMPARATIVE_OBJECTIVE_ID: ObjectiveId = ObjectiveId(130);
 const COMPARATIVE_OBJECTIVE_MINIMUM: Quantity = Quantity(20);
 const LATENCY_CRITICAL_OBJECTIVE_ID: ObjectiveId = ObjectiveId(530);
@@ -117,6 +121,13 @@ const PHASE_TASK_ONE_ID: TaskId = TaskId(751);
 const PHASE_TASK_DEPOSIT_ID: TaskId = TaskId(752);
 const PHASE_ASSIGNMENT_ONE_ID: AssignmentId = AssignmentId(751);
 const PHASE_ASSIGNMENT_DEPOSIT_ID: AssignmentId = AssignmentId(752);
+const TERMINAL_BLOCKED_OBJECTIVE_ID: ObjectiveId = ObjectiveId(760);
+const FAILED_OBJECTIVE_ID: ObjectiveId = ObjectiveId(770);
+const FAILED_TASK_ID: TaskId = TaskId(771);
+const FAILED_ASSIGNMENT_ID: AssignmentId = AssignmentId(771);
+const TIMED_DEGRADED_OBJECTIVE_ID: ObjectiveId = ObjectiveId(780);
+const TIMED_DEGRADED_TASK_ID: TaskId = TaskId(781);
+const TIMED_DEGRADED_ASSIGNMENT_ID: AssignmentId = AssignmentId(781);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlMode {
@@ -188,6 +199,30 @@ impl ComparativeRunConfig {
             latency_ticks,
         }
     }
+
+    pub const fn terminal_blocked_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: TERMINAL_BLOCKED_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn failed_objective_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: FAILED_OBJECTIVE_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
+
+    pub const fn timed_degraded_mission(max_steps: u32, latency_ticks: u64) -> Self {
+        Self {
+            name: TIMED_DEGRADED_MISSION_NAME,
+            max_steps,
+            latency_ticks,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -215,6 +250,9 @@ pub enum ComparativeBranchStopReason {
     LocalAutonomyAvoidedRisk,
     ObjectiveSatisfied,
     MaxStepsReached,
+    TerminalBlocked,
+    FailedObjective,
+    TimedOut,
     VerificationFailed,
 }
 
@@ -225,6 +263,9 @@ impl ComparativeBranchStopReason {
             Self::LocalAutonomyAvoidedRisk => "local_autonomy_avoided_risk",
             Self::ObjectiveSatisfied => "objective_satisfied",
             Self::MaxStepsReached => "max_steps_reached",
+            Self::TerminalBlocked => "terminal_blocked",
+            Self::FailedObjective => "failed_objective",
+            Self::TimedOut => "timed_out",
             Self::VerificationFailed => "verification_failed",
         }
     }
@@ -300,6 +341,9 @@ pub fn supported_comparative_run_names() -> &'static [&'static str] {
         CAPABILITY_REASSIGNMENT_MISSION_NAME,
         SEQUENTIAL_RECOVERY_MISSION_NAME,
         PHASE_TRANSITION_MISSION_NAME,
+        TERMINAL_BLOCKED_MISSION_NAME,
+        FAILED_OBJECTIVE_MISSION_NAME,
+        TIMED_DEGRADED_MISSION_NAME,
     ]
 }
 
@@ -321,6 +365,18 @@ pub fn run_comparative(
         PHASE_TRANSITION_MISSION_NAME => Ok(run_mission_pack_with_config(
             config,
             MissionPackKind::PhaseTransition,
+        )),
+        TERMINAL_BLOCKED_MISSION_NAME => Ok(run_negative_mission_with_config(
+            config,
+            NegativeMissionKind::TerminalBlocked,
+        )),
+        FAILED_OBJECTIVE_MISSION_NAME => Ok(run_negative_mission_with_config(
+            config,
+            NegativeMissionKind::FailedObjective,
+        )),
+        TIMED_DEGRADED_MISSION_NAME => Ok(run_negative_mission_with_config(
+            config,
+            NegativeMissionKind::TimedOut,
         )),
         other => Err(ComparativeRunError::UnsupportedComparativeRun(
             other.to_string(),
@@ -377,6 +433,30 @@ pub fn run_phase_transition_mission(max_steps: u32, latency_ticks: u64) -> Compa
         latency_ticks,
     ))
     .expect("phase-transition-mission is a supported comparative run")
+}
+
+pub fn run_terminal_blocked_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::terminal_blocked_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("terminal-blocked-mission is a supported comparative run")
+}
+
+pub fn run_failed_objective_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::failed_objective_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("failed-objective-mission is a supported comparative run")
+}
+
+pub fn run_timed_degraded_mission(max_steps: u32, latency_ticks: u64) -> ComparativeRunResult {
+    run_comparative(ComparativeRunConfig::timed_degraded_mission(
+        max_steps,
+        latency_ticks,
+    ))
+    .expect("timed-degraded-mission is a supported comparative run")
 }
 
 fn run_manual_vs_autonomy_risk_with_config(config: ComparativeRunConfig) -> ComparativeRunResult {
@@ -624,6 +704,13 @@ enum MissionPackKind {
     PhaseTransition,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NegativeMissionKind {
+    TerminalBlocked,
+    FailedObjective,
+    TimedOut,
+}
+
 fn run_mission_pack_with_config(
     config: ComparativeRunConfig,
     kind: MissionPackKind,
@@ -653,6 +740,271 @@ fn run_mission_pack_with_config(
         manual,
         autonomy,
         outcome,
+    }
+}
+
+fn run_negative_mission_with_config(
+    config: ComparativeRunConfig,
+    kind: NegativeMissionKind,
+) -> ComparativeRunResult {
+    let manual = run_negative_mission_baseline_branch(kind);
+    let autonomy = run_negative_mission_autonomy_branch(config.max_steps, kind);
+    let outcome = comparative_outcome(&manual, &autonomy);
+    let status = if manual.replay_verified && autonomy.replay_verified {
+        ComparativeRunStatus::Passed
+    } else {
+        ComparativeRunStatus::Failed
+    };
+
+    ComparativeRunResult {
+        name: config.name.to_string(),
+        status,
+        max_steps: config.max_steps,
+        latency_ticks: config.latency_ticks,
+        manual,
+        autonomy,
+        outcome,
+    }
+}
+
+fn run_negative_mission_baseline_branch(kind: NegativeMissionKind) -> ComparativeBranchResult {
+    let initial_state = negative_mission_world(kind);
+    let objective = negative_mission_objective(kind);
+    let mut log = EventLog::new();
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::ManualDelayed,
+        initial_state: initial_state.clone(),
+        final_state: initial_state,
+        objective,
+        log,
+        telemetry_updates: 0,
+        risk_assessments: 0,
+        risk_blocks: 0,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason: ComparativeBranchStopReason::MaxStepsReached,
+    })
+}
+
+fn run_negative_mission_autonomy_branch(
+    max_steps: u32,
+    kind: NegativeMissionKind,
+) -> ComparativeBranchResult {
+    let initial_state = negative_mission_world(kind);
+    let objective = negative_mission_objective(kind);
+    let goal = negative_mission_goal(kind);
+    let policy = mission_pack_policy();
+    let mut log = EventLog::new();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+
+    let result = execute_negative_mission_loop(
+        initial_state.clone(),
+        max_steps,
+        kind,
+        &goal,
+        &policy,
+        &mut log,
+    );
+    count_mission_loop_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
+    let stop_reason = stop_reason_from_negative_loop(&result);
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: result.final_state,
+        objective,
+        log,
+        telemetry_updates: 0,
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
+fn execute_negative_mission_loop(
+    initial_state: WorldState,
+    max_steps: u32,
+    kind: NegativeMissionKind,
+    goal: &MissionGoal,
+    policy: &ActionPolicy,
+    log: &mut EventLog,
+) -> MissionExecutionLoopResult {
+    execute_mission_loop(
+        MissionExecutionLoopInput {
+            initial_state,
+            max_ticks: negative_loop_ticks(max_steps, kind),
+            goal,
+            initial_telemetry: TelemetryState::default(),
+            telemetry_updates: &[],
+            policy,
+            task_risk_projections: &[],
+            build_workers: move |state, _telemetry| negative_mission_workers(state, kind),
+            build_candidates: move |state, _telemetry| negative_mission_candidates(state, kind),
+            evaluate_recovery: move |_state,
+                                     _mission,
+                                     _allocation,
+                                     _capability_context,
+                                     _dependency_context,
+                                     _telemetry| {
+                if kind == NegativeMissionKind::FailedObjective {
+                    Some(TaskRecoveryDecision {
+                        decision: TaskRecoveryDecisionType::ResumeInterruptedWork {
+                            assignment_id: FAILED_ASSIGNMENT_ID,
+                            worker_id: WorkerId::new(999),
+                            progressed_ticks: TaskDuration::new(1),
+                        },
+                        resume: ResumeEligibility::Eligible,
+                        replacement: ReplacementRequirement::NotRequired,
+                        reason: TaskRecoveryReason::ResumeEligible,
+                    })
+                } else {
+                    None
+                }
+            },
+        },
+        log,
+    )
+}
+
+fn negative_loop_ticks(max_steps: u32, kind: NegativeMissionKind) -> u32 {
+    match kind {
+        NegativeMissionKind::TerminalBlocked | NegativeMissionKind::FailedObjective => {
+            max_steps.max(1)
+        }
+        NegativeMissionKind::TimedOut => 1,
+    }
+}
+
+fn negative_mission_world(kind: NegativeMissionKind) -> WorldState {
+    let mut state = mission_pack_world();
+    if kind == NegativeMissionKind::FailedObjective {
+        state = autonomy_sim::apply_action(
+            &state,
+            &WorkerAction::StartTask {
+                task_id: FAILED_TASK_ID,
+                assignment_id: FAILED_ASSIGNMENT_ID,
+                worker_id: MISSION_PACK_WORKER_ONE_ID,
+                required_duration: TaskDuration::new(3),
+            },
+        )
+        .expect("failed-objective fixture start task is valid");
+        state = autonomy_sim::apply_action(
+            &state,
+            &WorkerAction::InterruptTask {
+                assignment_id: FAILED_ASSIGNMENT_ID,
+                worker_id: MISSION_PACK_WORKER_ONE_ID,
+            },
+        )
+        .expect("failed-objective fixture interrupt is valid");
+    }
+    state
+}
+
+fn negative_mission_objective(kind: NegativeMissionKind) -> Objective {
+    Objective {
+        id: negative_mission_objective_id(kind),
+        kind: ObjectiveKind::MaintainStockpile {
+            resource: ResourceKind::Iron,
+            minimum: MISSION_PACK_OBJECTIVE_MINIMUM,
+        },
+    }
+}
+
+fn negative_mission_goal(kind: NegativeMissionKind) -> MissionGoal {
+    MissionGoal {
+        id: negative_mission_objective_id(kind),
+        name: negative_mission_name(kind),
+        kind: MissionGoalKind::MaintainStockpile {
+            storage_id: MISSION_PACK_STORAGE_ID,
+            resource: ResourceKind::Iron,
+            target_quantity: MISSION_PACK_OBJECTIVE_MINIMUM,
+        },
+        safety: MissionSafetyPriority::CautionAllowed,
+        continuation: MissionContinuationCondition::WhileFeasible,
+        required_worker_role: WorkerRole::Miner,
+    }
+}
+
+fn negative_mission_objective_id(kind: NegativeMissionKind) -> ObjectiveId {
+    match kind {
+        NegativeMissionKind::TerminalBlocked => TERMINAL_BLOCKED_OBJECTIVE_ID,
+        NegativeMissionKind::FailedObjective => FAILED_OBJECTIVE_ID,
+        NegativeMissionKind::TimedOut => TIMED_DEGRADED_OBJECTIVE_ID,
+    }
+}
+
+fn negative_mission_name(kind: NegativeMissionKind) -> &'static str {
+    match kind {
+        NegativeMissionKind::TerminalBlocked => TERMINAL_BLOCKED_MISSION_NAME,
+        NegativeMissionKind::FailedObjective => FAILED_OBJECTIVE_MISSION_NAME,
+        NegativeMissionKind::TimedOut => TIMED_DEGRADED_MISSION_NAME,
+    }
+}
+
+fn negative_mission_workers(
+    state: &WorldState,
+    _kind: NegativeMissionKind,
+) -> Vec<AllocationWorker> {
+    mission_pack_workers(state, MissionPackKind::SequentialRecovery)
+}
+
+fn negative_mission_candidates(
+    state: &WorldState,
+    kind: NegativeMissionKind,
+) -> Vec<AllocationCandidateTask> {
+    match kind {
+        NegativeMissionKind::TerminalBlocked | NegativeMissionKind::FailedObjective => Vec::new(),
+        NegativeMissionKind::TimedOut => {
+            if state
+                .task_executions
+                .contains_key(&TIMED_DEGRADED_ASSIGNMENT_ID)
+            {
+                Vec::new()
+            } else {
+                vec![mission_pack_mine_candidate(
+                    TIMED_DEGRADED_ASSIGNMENT_ID,
+                    Task {
+                        id: TIMED_DEGRADED_TASK_ID,
+                        objective_id: TIMED_DEGRADED_OBJECTIVE_ID,
+                        decision_id: None,
+                        kind: TaskKind::MineResource {
+                            resource: ResourceKind::Iron,
+                            quantity: MISSION_PACK_MINE_QUANTITY,
+                            node_id: MISSION_PACK_NODE_ONE_ID,
+                        },
+                    },
+                    AllocationTaskPriority::Primary,
+                )]
+            }
+        }
+    }
+}
+
+fn stop_reason_from_negative_loop(
+    result: &MissionExecutionLoopResult,
+) -> ComparativeBranchStopReason {
+    match result.outcome.status {
+        MissionOutcomeStatus::Complete => ComparativeBranchStopReason::ObjectiveSatisfied,
+        MissionOutcomeStatus::CompleteDegraded => ComparativeBranchStopReason::ObjectiveSatisfied,
+        MissionOutcomeStatus::BlockedTerminal => ComparativeBranchStopReason::TerminalBlocked,
+        MissionOutcomeStatus::FailedObjective | MissionOutcomeStatus::FailedSafety => {
+            ComparativeBranchStopReason::FailedObjective
+        }
+        MissionOutcomeStatus::TimedOut => ComparativeBranchStopReason::TimedOut,
+        MissionOutcomeStatus::BlockedRecoverable => match result.stop_reason {
+            MissionExecutionStopReason::Blocked => ComparativeBranchStopReason::TerminalBlocked,
+            MissionExecutionStopReason::Failed => ComparativeBranchStopReason::FailedObjective,
+            MissionExecutionStopReason::Complete => ComparativeBranchStopReason::ObjectiveSatisfied,
+            MissionExecutionStopReason::MaxTicks => ComparativeBranchStopReason::MaxStepsReached,
+        },
     }
 }
 
@@ -3451,14 +3803,16 @@ mod tests {
     use super::{
         mission_pack_mine_candidate, mission_pack_mine_task, mission_pack_phase_sequence,
         phase_transition_plan_templates, phase_transition_template_candidates,
-        run_capability_reassignment_mission, run_comparative, run_latency_critical_mission,
-        run_manual_vs_autonomy_risk, run_multi_risk_mission, run_phase_transition_mission,
-        run_sequential_recovery_mission, supported_comparative_run_names,
+        run_capability_reassignment_mission, run_comparative, run_failed_objective_mission,
+        run_latency_critical_mission, run_manual_vs_autonomy_risk, run_multi_risk_mission,
+        run_phase_transition_mission, run_sequential_recovery_mission,
+        run_terminal_blocked_mission, run_timed_degraded_mission, supported_comparative_run_names,
         ComparativeBranchStopReason, ComparativeOutcome, ComparativeRunConfig, ComparativeRunError,
-        CAPABILITY_ASSIGNMENT_TWO_ID, LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+        CAPABILITY_ASSIGNMENT_TWO_ID, FAILED_ASSIGNMENT_ID, LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
         LATENCY_CRITICAL_ASSIGNMENT_TWO_ID, MISSION_PACK_WORKER_THREE_ID,
         MISSION_PACK_WORKER_TWO_ID, MULTI_RISK_ASSIGNMENT_ONE_ID, MULTI_RISK_ASSIGNMENT_THREE_ID,
         MULTI_RISK_ASSIGNMENT_TWO_ID, PHASE_ASSIGNMENT_ONE_ID, SEQUENTIAL_ASSIGNMENT_ONE_ID,
+        TIMED_DEGRADED_ASSIGNMENT_ID,
     };
     use crate::{
         event_log::EventKind,
@@ -3483,7 +3837,10 @@ mod tests {
                 "multi-risk-mission",
                 "capability-reassignment-mission",
                 "sequential-recovery-mission",
-                "phase-transition-mission"
+                "phase-transition-mission",
+                "terminal-blocked-mission",
+                "failed-objective-mission",
+                "timed-degraded-mission"
             ]
         );
     }
@@ -3945,6 +4302,71 @@ mod tests {
                 run.autonomy.final_state
             );
         }
+    }
+
+    #[test]
+    fn negative_mission_runs_have_distinct_terminal_outcomes_and_replay() {
+        let terminal = run_terminal_blocked_mission(10, 3);
+        let failed = run_failed_objective_mission(10, 3);
+        let timed = run_timed_degraded_mission(10, 3);
+
+        assert_eq!(
+            terminal.autonomy.stop_reason,
+            ComparativeBranchStopReason::TerminalBlocked
+        );
+        assert_eq!(
+            failed.autonomy.stop_reason,
+            ComparativeBranchStopReason::FailedObjective
+        );
+        assert_eq!(
+            timed.autonomy.stop_reason,
+            ComparativeBranchStopReason::TimedOut
+        );
+
+        for result in [&terminal, &failed, &timed] {
+            assert!(result.manual.replay_verified);
+            assert!(result.autonomy.replay_verified);
+            assert!(!result.manual.objective_satisfied);
+            assert!(!result.autonomy.objective_satisfied);
+            assert_eq!(
+                replay_events(&result.autonomy.initial_state, &result.autonomy.events)
+                    .expect("autonomy replay should work"),
+                result.autonomy.final_state
+            );
+        }
+    }
+
+    #[test]
+    fn negative_missions_exercise_authoritative_event_paths() {
+        let terminal = run_terminal_blocked_mission(10, 3);
+        let failed = run_failed_objective_mission(10, 3);
+        let timed = run_timed_degraded_mission(10, 3);
+
+        assert!(!terminal
+            .autonomy
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+        assert!(failed.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionRejected {
+                action: WorkerAction::ResumeTask {
+                    assignment_id: FAILED_ASSIGNMENT_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert!(timed.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::StartTask {
+                    assignment_id: TIMED_DEGRADED_ASSIGNMENT_ID,
+                    ..
+                },
+                ..
+            }
+        )));
     }
 
     #[test]

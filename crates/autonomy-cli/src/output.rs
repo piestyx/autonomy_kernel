@@ -528,8 +528,11 @@ mod tests {
                 "capability-reassignment-mission",
                 "sequential-recovery-mission",
                 "phase-transition-mission",
+                "terminal-blocked-mission",
+                "failed-objective-mission",
+                "timed-degraded-mission",
             ]),
-            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n- capability-reassignment-mission\n- sequential-recovery-mission\n- phase-transition-mission\n"
+            "supported_comparative_runs:\n- manual-vs-autonomy-risk\n- latency-critical-mission\n- multi-risk-mission\n- capability-reassignment-mission\n- sequential-recovery-mission\n- phase-transition-mission\n- terminal-blocked-mission\n- failed-objective-mission\n- timed-degraded-mission\n"
         );
     }
 

@@ -16,6 +16,9 @@ const RUN_NAMES: &[&str] = &[
     "capability-reassignment-mission",
     "sequential-recovery-mission",
     "phase-transition-mission",
+    "terminal-blocked-mission",
+    "failed-objective-mission",
+    "timed-degraded-mission",
     "bounded-proposal-risk",
     "multi-worker-mining",
     "latency-risk-demo",
@@ -112,6 +115,27 @@ const RUN_CATALOG: &[RunCatalogEntry] = &[
         purpose: "Bounded mission run exercising prepare, execute, mitigate, recover, and complete phase vocabulary.",
         primary_command:
             "cargo run -q -p autonomy-cli -- run-comparative phase-transition-mission 10 3",
+    },
+    RunCatalogEntry {
+        name: "terminal-blocked-mission",
+        kind: RunKind::Comparative,
+        purpose: "Negative bounded mission run where no safe eligible work remains and the mission blocks terminally.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative terminal-blocked-mission 10 3",
+    },
+    RunCatalogEntry {
+        name: "failed-objective-mission",
+        kind: RunKind::Comparative,
+        purpose: "Negative bounded mission run where authoritative execution rejects recovery and the objective fails.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative failed-objective-mission 10 3",
+    },
+    RunCatalogEntry {
+        name: "timed-degraded-mission",
+        kind: RunKind::Comparative,
+        purpose: "Negative bounded mission run that times out before mission objective completion.",
+        primary_command:
+            "cargo run -q -p autonomy-cli -- run-comparative timed-degraded-mission 10 3",
     },
     RunCatalogEntry {
         name: "bounded-proposal-risk",
@@ -225,6 +249,9 @@ mod tests {
                 "capability-reassignment-mission",
                 "sequential-recovery-mission",
                 "phase-transition-mission",
+                "terminal-blocked-mission",
+                "failed-objective-mission",
+                "timed-degraded-mission",
                 "bounded-proposal-risk",
                 "multi-worker-mining",
                 "latency-risk-demo",

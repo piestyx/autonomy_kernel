@@ -672,6 +672,9 @@ fn mission_outcome_label(branch: &crate::ComparativeBranchResult, degraded: bool
             crate::ComparativeBranchStopReason::RiskBlocked => "failed_objective",
             crate::ComparativeBranchStopReason::ObjectiveSatisfied => "complete",
             crate::ComparativeBranchStopReason::LocalAutonomyAvoidedRisk => "complete_degraded",
+            crate::ComparativeBranchStopReason::TerminalBlocked => "blocked_terminal",
+            crate::ComparativeBranchStopReason::FailedObjective => "failed_objective",
+            crate::ComparativeBranchStopReason::TimedOut => "timed_out",
         }
     }
 }
