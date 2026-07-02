@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use autonomy_core::{AssignmentId, WorkerId};
 
-use crate::{AllocationCandidateTask, AllocationResult, AllocationWorker};
+use crate::{AllocationCandidateTask, AllocationResult, AllocationWorker, WorldState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WorkerCapability {
@@ -108,6 +108,44 @@ impl CapabilityContext {
         }
     }
 
+    pub fn from_world_allocation_inputs(
+        state: &WorldState,
+        workers: &[AllocationWorker],
+        candidate_tasks: &[AllocationCandidateTask],
+    ) -> Self {
+        let mut context = Self::from_allocation_inputs(workers, candidate_tasks);
+        for (worker_id, capabilities) in &state.worker_capabilities {
+            context
+                .worker_capabilities
+                .insert(*worker_id, canonicalize_capabilities(capabilities));
+        }
+        context
+    }
+
+    pub fn from_world_candidate_tasks(
+        state: &WorldState,
+        candidate_tasks: &[AllocationCandidateTask],
+    ) -> Self {
+        let mut task_requirements = BTreeMap::new();
+        for candidate in candidate_tasks {
+            task_requirements.insert(
+                candidate.assignment_id,
+                canonicalize_requirements(&candidate.requirements),
+            );
+        }
+
+        Self {
+            worker_capabilities: state
+                .worker_capabilities
+                .iter()
+                .map(|(worker_id, capabilities)| {
+                    (*worker_id, canonicalize_capabilities(capabilities))
+                })
+                .collect(),
+            task_requirements,
+        }
+    }
+
     pub fn from_allocation_result(allocation: &AllocationResult) -> Self {
         let mut context = Self::default();
         for candidate in &allocation.allocations {
@@ -185,7 +223,9 @@ impl CapabilityContext {
     }
 }
 
-fn canonicalize_capabilities(capabilities: &[WorkerCapability]) -> Vec<WorkerCapability> {
+pub(crate) fn canonicalize_capabilities(
+    capabilities: &[WorkerCapability],
+) -> Vec<WorkerCapability> {
     let mut canonical = capabilities.to_vec();
     canonical.sort();
     canonical.dedup();
@@ -205,7 +245,7 @@ mod tests {
 
     use crate::{
         AllocationCandidateTask, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus,
-        Task, TaskKind, WorkerCapability, WorkerRole,
+        Task, TaskKind, WorkerCapability, WorkerRole, WorldState,
     };
 
     use super::{
@@ -321,6 +361,95 @@ mod tests {
         assert_eq!(
             context.task_requirements(AssignmentId::new(10)),
             Some(vec![CapabilityRequirement::new(WorkerCapability::Mine)])
+        );
+    }
+
+    #[test]
+    fn world_owned_capabilities_are_canonicalized_and_used() {
+        let state = WorldState::new().with_worker_capabilities(
+            WorkerId::new(2),
+            vec![
+                WorkerCapability::Inspect,
+                WorkerCapability::Mine,
+                WorkerCapability::Inspect,
+            ],
+        );
+        let candidates = vec![AllocationCandidateTask {
+            assignment_id: AssignmentId::new(10),
+            task: Task {
+                id: TaskId::new(10),
+                objective_id: ObjectiveId::new(1),
+                decision_id: None,
+                kind: TaskKind::MineResource {
+                    resource: crate::ResourceKind::Iron,
+                    quantity: Quantity::new(1),
+                    node_id: ResourceNodeId::new(1),
+                },
+            },
+            required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
+            priority: AllocationTaskPriority::Primary,
+            blocked: false,
+            unsafe_to_allocate: false,
+        }];
+
+        let context = CapabilityContext::from_world_candidate_tasks(&state, &candidates);
+
+        assert_eq!(
+            context.worker_capabilities(WorkerId::new(2)),
+            Some(vec![WorkerCapability::Mine, WorkerCapability::Inspect])
+        );
+        assert_eq!(
+            context.evaluate_assignment(WorkerId::new(2), AssignmentId::new(10)),
+            CapabilityContextEvaluation::Compatible {
+                worker_capabilities: vec![WorkerCapability::Mine, WorkerCapability::Inspect],
+                task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+                reason: CapabilityContextReason::AllRequirementsMet,
+            }
+        );
+    }
+
+    #[test]
+    fn world_capabilities_override_stale_caller_metadata() {
+        let state = WorldState::new()
+            .with_worker_capabilities(WorkerId::new(1), vec![WorkerCapability::Mine]);
+        let workers = vec![AllocationWorker {
+            worker_id: WorkerId::new(1),
+            role: WorkerRole::Miner,
+            status: AllocationWorkerStatus::Available,
+            capabilities: vec![WorkerCapability::Transport],
+        }];
+        let candidates = vec![AllocationCandidateTask {
+            assignment_id: AssignmentId::new(10),
+            task: Task {
+                id: TaskId::new(10),
+                objective_id: ObjectiveId::new(1),
+                decision_id: None,
+                kind: TaskKind::MineResource {
+                    resource: crate::ResourceKind::Iron,
+                    quantity: Quantity::new(1),
+                    node_id: ResourceNodeId::new(1),
+                },
+            },
+            required_worker_role: WorkerRole::Miner,
+            requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+            dependencies: vec![],
+            priority: AllocationTaskPriority::Primary,
+            blocked: false,
+            unsafe_to_allocate: false,
+        }];
+
+        let context =
+            CapabilityContext::from_world_allocation_inputs(&state, &workers, &candidates);
+
+        assert_eq!(
+            context.evaluate_assignment(WorkerId::new(1), AssignmentId::new(10)),
+            CapabilityContextEvaluation::Compatible {
+                worker_capabilities: vec![WorkerCapability::Mine],
+                task_requirements: vec![CapabilityRequirement::new(WorkerCapability::Mine)],
+                reason: CapabilityContextReason::AllRequirementsMet,
+            }
         );
     }
 

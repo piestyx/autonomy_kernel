@@ -1737,7 +1737,8 @@ fn allocate_with_contexts(
     workers: &[AllocationWorker],
     candidates: &[AllocationCandidateTask],
 ) -> (CapabilityContext, DependencyContext, AllocationResult) {
-    let capability_context = CapabilityContext::from_allocation_inputs(workers, candidates);
+    let capability_context =
+        CapabilityContext::from_world_allocation_inputs(state, workers, candidates);
     let dependency_context = DependencyContext::from_candidate_tasks(candidates);
     let allocation = allocate_resources_with_context(
         state,

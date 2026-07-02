@@ -93,7 +93,8 @@ pub fn allocate_resources(
     workers: &[AllocationWorker],
     candidate_tasks: &[AllocationCandidateTask],
 ) -> AllocationResult {
-    let capability_context = CapabilityContext::from_allocation_inputs(workers, candidate_tasks);
+    let capability_context =
+        CapabilityContext::from_world_allocation_inputs(state, workers, candidate_tasks);
     let dependency_context = DependencyContext::from_candidate_tasks(candidate_tasks);
     allocate_resources_with_context(
         state,
@@ -609,6 +610,54 @@ mod tests {
         assert_eq!(
             result.allocations[0].task_requirements,
             vec![CapabilityRequirement::new(WorkerCapability::Mine)]
+        );
+    }
+
+    #[test]
+    fn allocation_prefers_world_owned_stable_capabilities() {
+        let state =
+            base_world().with_worker_capabilities(worker_id(1), vec![WorkerCapability::Mine]);
+        let result = allocate_resources(
+            &state,
+            &mission_eval(&state),
+            &[AllocationWorker {
+                worker_id: worker_id(1),
+                role: WorkerRole::Miner,
+                status: AllocationWorkerStatus::Available,
+                capabilities: vec![WorkerCapability::Transport],
+            }],
+            &[mine_candidate(10, 10, 1, AllocationTaskPriority::Primary)],
+        );
+
+        assert_eq!(result.skipped, Vec::new());
+        assert_eq!(result.allocations.len(), 1);
+        assert_eq!(result.allocations[0].assignment.worker_id, worker_id(1));
+        assert_eq!(
+            result.allocations[0].worker_capabilities,
+            vec![WorkerCapability::Mine]
+        );
+    }
+
+    #[test]
+    fn stable_capability_does_not_override_transient_blocked_status() {
+        let state =
+            base_world().with_worker_capabilities(worker_id(1), vec![WorkerCapability::Mine]);
+        let result = allocate_resources(
+            &state,
+            &mission_eval(&state),
+            &[AllocationWorker {
+                worker_id: worker_id(1),
+                role: WorkerRole::Miner,
+                status: AllocationWorkerStatus::Blocked,
+                capabilities: vec![WorkerCapability::Mine],
+            }],
+            &[mine_candidate(10, 10, 1, AllocationTaskPriority::Primary)],
+        );
+
+        assert_eq!(result.allocations, Vec::new());
+        assert_eq!(
+            result.skipped[0].reason,
+            AllocationSkipReason::NoEligibleWorker
         );
     }
 

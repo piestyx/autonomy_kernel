@@ -158,7 +158,8 @@ fn evaluate_template(
         };
     }
 
-    let capability_context = CapabilityContext::from_allocation_inputs(workers, &candidates);
+    let capability_context =
+        CapabilityContext::from_world_allocation_inputs(state, workers, &candidates);
     let dependency_context = DependencyContext::from_candidate_tasks(&candidates);
 
     let mut has_ready_candidate = false;

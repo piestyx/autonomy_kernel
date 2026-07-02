@@ -138,7 +138,8 @@ where
         let current_risk = controller_risk_from_telemetry(&telemetry);
         let workers = (input.build_workers)(&state, &telemetry);
         let candidates = (input.build_candidates)(&state, &telemetry);
-        let capability_context = CapabilityContext::from_allocation_inputs(&workers, &candidates);
+        let capability_context =
+            CapabilityContext::from_world_allocation_inputs(&state, &workers, &candidates);
         let dependency_context = DependencyContext::from_candidate_tasks(&candidates);
         let mission = evaluate_mission_goal(
             &state,
