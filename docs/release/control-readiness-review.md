@@ -3,7 +3,11 @@
 This review summarizes the current deterministic control capability after the
 mission-aware control primitives, comparative demos, evidence bundle, bounded
 mission scenario pack, shared mission loop, outcome model, and focused control
-regression suite have been added.
+regression suite have been added. It also reflects the post-v0.3 hardening work:
+one mission-pack run migrated onto the shared loop, one risk run migrated to
+explicit risk windows, template-fed candidate flow, mission outcome evidence
+visibility, negative mission scenarios, a worker adapter contract spike, and a
+named CI control invariant smoke.
 
 This is a prototype review. It does not claim production robotics readiness,
 real-world safety certification, cryptographic proof, live AI planning, or a
@@ -20,6 +24,8 @@ general planner.
 | Risk response | Centralized task execution risk gates and deterministic risk windows for task start/progress/resume proxies before reducer mutation. | Risk tests, latency-critical run, multi-risk run, control regression tests. |
 | Recovery | Explicit resume/replacement semantics for interrupted work. | Recovery tests, sequential recovery and multi-risk runs. |
 | Mission loop | Shared deterministic loop composing phase, risk, allocation, recovery, controller decisions, harness execution, and outcomes. | Mission loop tests and control regression tests. |
+| Negative outcomes | Terminal blocked, failed objective, and timed-out mission endings are represented by bounded comparative runs. | Negative mission run tests and CLI smokes. |
+| Worker adapter contract | Typed deterministic identity, capability, action request, inert result, and rejection shapes for future simulated/external workers. | Worker adapter unit tests and control regression tests. |
 | Evidence | Event logs, replay verification, run capsules, deterministic fingerprints, and evidence bundle output. | Scenario tests, comparative tests, CLI smoke checks. |
 
 ## Authority Chain
@@ -58,6 +64,9 @@ Important boundaries:
 | `capability-reassignment-mission` | Capability-aware allocation excludes incompatible workers and selects a compatible replacement. | Full resource planning or skill learning. |
 | `sequential-recovery-mission` | Interrupted work can resume deterministically and preserve progress through recovery semantics. | Complex repair logistics or operator workflows. |
 | `phase-transition-mission` | Mission lifecycle vocabulary can classify prepare, execute, mitigate, recover, and complete states. | A workflow engine. |
+| `terminal-blocked-mission` | A bounded mission can end terminally blocked when no safe eligible path remains. | Real mission assurance or exhaustive hazard analysis. |
+| `failed-objective-mission` | A bounded mission can end failed when authoritative execution rejects recovery and the objective is not satisfied. | Production fault management. |
+| `timed-degraded-mission` | A bounded mission can time out before objective completion. | General deadline planning. |
 
 All listed runs are deterministic in this repository and are replay-verified by
 tests. Fingerprints are deterministic equivalence aids over canonical outputs;
@@ -76,6 +85,8 @@ commands:
 - mission-loop outcome derivation;
 - focused control regression tests for authority, risk, eligibility, recovery,
   latency, and outcome invariants;
+- a named CI smoke path for control regression plus flagship comparative mission
+  commands;
 - optional BEAM adapter tests that invoke allowlisted CLI commands.
 
 No current run depends on networking, wall-clock timers, async execution,
@@ -94,6 +105,8 @@ The current implementation is intentionally bounded:
   inference.
 - Evidence is in-memory/stdout and does not include persistence or signing.
 - The BEAM adapter is optional and process-boundary based.
+- The worker adapter contract is an inert typed boundary only; it has no
+  networking, hardware, async runtime, external worker process, or persistence.
 
 The repository does not claim:
 
@@ -112,6 +125,7 @@ The repository does not claim:
 | Scope drift into planning | Controller/replanning outputs are bounded and deterministic. | Future work could accidentally make controller logic an execution authority. |
 | Scenario-local logic duplication | Shared harness, risk gates, and mission loop centralize key execution paths. | Some demos still use scripted mission glue around scheduling and deposits. |
 | Capability metadata consistency | CapabilityContext routes allocation/recovery/controller-facing inputs through shared facts. | Capabilities are not yet first-class persisted world state. |
+| Adapter boundary interpretation | The worker adapter contract is typed and inert. | Future adapter work must not let adapter reports mutate world state or bypass risk/policy/reducer/event paths. |
 | Evidence over-interpretation | Docs call fingerprints equivalence aids, not cryptographic proof. | Review/demo material must keep claims constrained. |
 | Domain narrowness | Mission pack exercises several mission shapes. | All shapes remain mining/grid-world examples. |
 | Regression risk in control paths | CLI smoke checks, deterministic tests, and a focused control regression suite cover flagship control boundaries. | Wider refactors should add invariant tests before changing execution paths. |

@@ -31,6 +31,11 @@ The current telemetry state is intentionally small:
 Telemetry updates are keyed by simulation tick and applied only when their tick
 is reached. Same-tick updates are applied in deterministic input order.
 
+Deterministic risk windows make risk timing explicit for current runs that need
+bounded start/end tick semantics and affected action scope. A future window does
+not block early, an expired window no longer blocks, and active matching windows
+are evaluated before reducer mutation.
+
 Risk assessment is separate from policy and reducer validation:
 
 - policy asks whether a configured rule allows the action;
@@ -60,9 +65,9 @@ risk-shift-mining
 ```
 
 It starts with stable terrain and nominal power. The run mines and deposits one
-batch of iron, then applies a deterministic terrain update at tick 2. The next
-mining action is risk-blocked before reducer execution, replay still verifies,
-and the stockpile objective remains unsatisfied.
+batch of iron, then an explicit deterministic risk window is active for the next
+mining action. That action is risk-blocked before reducer execution, replay still
+verifies, and the stockpile objective remains unsatisfied.
 
 ## CLI Usage
 
@@ -84,15 +89,15 @@ Example output:
 risk_run: risk-shift-mining
 status: passed
 max_steps: 10
-telemetry_updates: 1
+telemetry_updates: 0
 risk_assessments: 3
 risk_blocks: 1
 replay_verified: true
 objective_satisfied: false
-events: 12
+events: 11
 final_tick: 2
 stop_reason: risk_blocked
-capsule_fingerprint: fp:...
+capsule_fingerprint: fp:d809b6e5dba69195
 ```
 
 ## Evidence

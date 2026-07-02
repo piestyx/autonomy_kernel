@@ -17,9 +17,13 @@ It is accurate to describe the current repository as:
   goals, task execution state, allocation, controller decisions, recovery,
   phases, capabilities, dependencies, templates, risk windows, outcomes, and
   control regression tests;
+- a small set of deterministic positive, degraded, and negative mission runs
+  that exercise mission-loop, risk-window, recovery, and outcome paths;
+- a deterministic worker adapter contract spike that defines capability/action
+  request and result shapes without implementing real worker IO;
 - a repository with deterministic run capsules, fingerprints, verification
   reports, scenario manifests, operator reports, a Rust CLI, an optional BEAM
-  adapter, and CI quality gate.
+  adapter, and CI quality gate with a named control invariant smoke.
 
 ## Explicit Limitations
 
@@ -33,6 +37,8 @@ The current repository does not implement:
 - broad natural-language planning;
 - a general planner, optimizer, or learned scheduling system;
 - production BEAM supervision;
+- real worker adapter IO, hardware control, or external worker process
+  integration;
 - distributed BEAM clustering;
 - NIFs, Rustler, or FFI;
 - graph viewer, dashboard, UI, or TUI;
@@ -61,4 +67,6 @@ validation is limited to the current direct worker action model.
 Mission-control behavior is bounded and scripted. The controller and replanning
 layers emit deterministic decisions that still route through risk, policy,
 reducer, event, and replay paths. Static plan templates generate candidate work
-only; they are not a general planner.
+only; they are not a general planner. Worker adapter contract data is inert
+unless future work explicitly routes derived actions through the existing kernel
+authority path.

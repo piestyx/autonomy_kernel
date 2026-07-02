@@ -60,6 +60,11 @@ The repository currently includes:
   controller decisions for local autonomy prototypes;
 - a deterministic controller execution harness that routes bounded controller
   decisions through risk, policy, reducer, and event recording paths;
+- a shared deterministic mission execution loop, capability/dependency gates,
+  static plan-template candidates, mission outcomes, and negative mission
+  scenarios for bounded control-path regression;
+- a deterministic worker adapter contract spike that defines future worker
+  capability/action request and result shapes without real worker IO;
 - a bounded deterministic continuous run loop with `continuous-mining`;
 - a deterministic delayed-command latency run with `latency-manual-mining`;
 - a deterministic telemetry/risk run with `risk-shift-mining`;
@@ -144,7 +149,9 @@ cargo run -q -p autonomy-cli -- list-risk-runs
 cargo run -q -p autonomy-cli -- run-risk risk-shift-mining 10
 cargo run -q -p autonomy-cli -- list-comparative-runs
 cargo run -q -p autonomy-cli -- run-comparative manual-vs-autonomy-risk 10 3
+cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3
 cargo run -q -p autonomy-cli -- run-comparative multi-risk-mission 14 3
+cargo run -q -p autonomy-cli -- run-comparative terminal-blocked-mission 10 3
 cargo run -q -p autonomy-cli -- list-proposal-runs
 cargo run -q -p autonomy-cli -- run-proposal bounded-proposal-risk 10
 cargo run -q -p autonomy-cli -- list-multi-asset-runs
@@ -161,6 +168,9 @@ The control milestone review in `docs/release/control-readiness-review.md` summa
 current control capability, evidence, limitations, and next engineering risks.
 The `docs/release/v0.3-tag-checklist.md` file records the mission-aware deterministic
 local control prototype checklist for a human-managed `v0.3.0` tag candidate.
+The `docs/release/v0.4-tag-checklist.md` file records the control-path hardening
+checklist after mission-loop, risk-window, template, outcome, negative-scenario,
+worker-adapter-contract, and CI-control-smoke work.
 
 ## Evidence Artifacts
 
@@ -215,6 +225,8 @@ The repository includes `.github/workflows/ci.yml`, intended to run on push and
 pull request. It checks:
 
 - Rust formatting, tests, and clippy with warnings denied;
+- a named control invariant regression smoke and flagship comparative mission
+  smokes;
 - deterministic CLI smoke commands;
 - Elixir formatting and BEAM adapter tests;
 - diff whitespace;
@@ -252,6 +264,8 @@ Current limitations:
 - policy validation is limited to current direct worker actions;
 - mission-control decisions still route through risk, policy, reducer, event,
   and replay paths;
+- the worker adapter contract is typed boundary data only and does not implement
+  real worker IO, networking, hardware, or external process integration;
 - event logs and capsules are in-memory/stdout workflows unless future work adds
   persistence;
 - fingerprints are equivalence aids only.
@@ -278,14 +292,16 @@ scenarios/            scenario documentation
 
 ## Status
 
-This repository currently has three release-prep tracks:
+This repository currently has four release-prep tracks:
 
 - V1 candidate: the deterministic kernel/evidence spine, tracked in
   `docs/release/v1-tag-checklist.md`;
 - `v0.2.0` candidate: the deterministic latency/risk demo layer, tracked in
-  `docs/release/v0.2-tag-checklist.md`.
+  `docs/release/v0.2-tag-checklist.md`;
 - `v0.3.0` candidate: the mission-aware local control layer, tracked in
-  `docs/release/v0.3-tag-checklist.md`.
+  `docs/release/v0.3-tag-checklist.md`;
+- `v0.4.0` candidate: the post-v0.3 control-path hardening layer, tracked in
+  `docs/release/v0.4-tag-checklist.md`.
 
 No tag is created by the repository contents alone. Tag creation remains a human
 operator step.

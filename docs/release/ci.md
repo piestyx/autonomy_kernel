@@ -11,8 +11,9 @@ coverage, build Docker images, write artifacts, or change execution semantics.
 
 The workflow is defined in `.github/workflows/ci.yml` and has three jobs:
 
-- `rust`: checks Rust formatting, runs Rust tests, treats clippy warnings as
-  errors, checks diff whitespace, and runs representative CLI smoke checks.
+- `rust`: checks Rust formatting, runs Rust tests, runs a named control
+  invariant regression smoke, treats clippy warnings as errors, checks diff
+  whitespace, and runs representative CLI smoke checks.
 - `beam`: checks Elixir formatting and runs the optional BEAM adapter tests. This
   job also installs Rust because BEAM tests invoke the Rust CLI through the
   allowlisted process boundary.
@@ -26,8 +27,17 @@ The Rust job runs:
 ```bash
 cargo fmt --check
 cargo test
+cargo test -p autonomy-replay --test control_regression
 cargo clippy --all-targets --all-features -- -D warnings
 git diff --check
+```
+
+It also runs deterministic flagship control mission smokes:
+
+```bash
+cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3
+cargo run -q -p autonomy-cli -- run-comparative multi-risk-mission 14 3
+cargo run -q -p autonomy-cli -- run-comparative terminal-blocked-mission 10 3
 ```
 
 It also runs deterministic CLI smoke checks:
@@ -82,6 +92,7 @@ Before pushing, run the same checks locally:
 ```bash
 cargo fmt --check
 cargo test
+cargo test -p autonomy-replay --test control_regression
 cargo clippy --all-targets --all-features -- -D warnings
 git diff --check
 cargo run -p autonomy-cli -- verify-scenario scheduled-mining
@@ -89,6 +100,7 @@ cargo run -p autonomy-cli -- operator-report scheduled-mining lines
 cargo run -p autonomy-cli -- list-runs
 cargo run -p autonomy-cli -- run-comparative latency-critical-mission 10 3
 cargo run -p autonomy-cli -- run-comparative multi-risk-mission 14 3
+cargo run -p autonomy-cli -- run-comparative terminal-blocked-mission 10 3
 cargo run -p autonomy-cli -- demo-report latency-critical-mission-evidence markdown
 
 cd adapters/beam
@@ -102,10 +114,12 @@ only verify the same quality gate inputs in the local environment.
 For tag preparation, complete the checklist for the target milestone after local
 checks and after observing a green GitHub Actions run on the target commit:
 
-- `docs/releasev1-tag-checklist.md` for the V1 kernel/evidence spine.
+- `docs/release/v1-tag-checklist.md` for the V1 kernel/evidence spine.
 - `docs/release/v0.2-tag-checklist.md` for the latency/risk demo layer.
 - `docs/release/v0.3-tag-checklist.md` for the mission-aware deterministic local
   control prototype.
+- `docs/release/v0.4-tag-checklist.md` for the post-v0.3 control-path hardening
+  layer.
 
 ## Non-Goals
 
