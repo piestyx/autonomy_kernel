@@ -32,6 +32,10 @@ use crate::{
         record_risk_blocked_action, record_task_assigned, record_task_created,
         record_telemetry_updated, EventEnvelope, EventKind, EventLog, ExecutionError,
     },
+    mission_loop::{
+        execute_mission_loop, MissionExecutionLoopInput, MissionExecutionLoopResult,
+        MissionExecutionStopReason, MissionRecoveryExecutionStatus,
+    },
     multi_asset_run::build_multi_worker_mining_world,
     risk::{assess_action_risk, gate_task_execution_risk, RiskLevel, TaskExecutionRiskGate},
     run_capsule::build_run_capsule,
@@ -845,7 +849,204 @@ fn run_sequential_recovery_autonomy_branch(max_steps: u32) -> ComparativeBranchR
 }
 
 fn run_phase_transition_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
-    run_recovery_shaped_autonomy_branch(max_steps, MissionPackKind::PhaseTransition)
+    run_phase_transition_loop_autonomy_branch(max_steps)
+}
+
+fn run_phase_transition_loop_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    let initial_state = mission_pack_world();
+    let objective = mission_pack_objective(MissionPackKind::PhaseTransition);
+    let goal = mission_pack_goal(MissionPackKind::PhaseTransition);
+    let policy = mission_pack_policy();
+    let mut log = EventLog::new();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_mission_pack_plan(
+        &mut log,
+        initial_state.tick,
+        MissionPackKind::PhaseTransition,
+    );
+
+    let loop_result = execute_phase_transition_mission_loop(
+        initial_state.clone(),
+        max_steps,
+        &goal,
+        &policy,
+        &mut log,
+    );
+    count_mission_loop_outcomes(&loop_result, &mut risk_assessments, &mut risk_blocks);
+
+    let mut state = loop_result.final_state;
+    let telemetry = loop_result.final_telemetry;
+    match loop_result.stop_reason {
+        MissionExecutionStopReason::Complete => {
+            stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+        }
+        MissionExecutionStopReason::Blocked => {
+            stop_reason = if risk_blocks > 0 {
+                ComparativeBranchStopReason::RiskBlocked
+            } else {
+                ComparativeBranchStopReason::MaxStepsReached
+            };
+        }
+        MissionExecutionStopReason::Failed => {
+            stop_reason = ComparativeBranchStopReason::VerificationFailed;
+        }
+        MissionExecutionStopReason::MaxTicks => {}
+    }
+
+    if !matches!(
+        stop_reason,
+        ComparativeBranchStopReason::RiskBlocked | ComparativeBranchStopReason::VerificationFailed
+    ) {
+        let assignment = Assignment {
+            id: PHASE_ASSIGNMENT_ONE_ID,
+            task_id: PHASE_TASK_ONE_ID,
+            worker_id: MISSION_PACK_WORKER_ONE_ID,
+        };
+        state = progress_active_task_and_deposit(
+            state,
+            &mut log,
+            &policy,
+            &telemetry,
+            &mut risk_assessments,
+            &mut risk_blocks,
+            &mut stop_reason,
+            &mission_pack_mine_task(MissionPackKind::PhaseTransition),
+            &assignment,
+            mission_pack_deposit_task(MissionPackKind::PhaseTransition),
+            mission_pack_deposit_assignment(MissionPackKind::PhaseTransition),
+        );
+    }
+
+    if objective_satisfied(&state, &objective, MISSION_PACK_STORAGE_ID) {
+        stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: phase_transition_loop_telemetry_updates().len(),
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
+}
+
+fn execute_phase_transition_mission_loop(
+    initial_state: WorldState,
+    max_steps: u32,
+    goal: &MissionGoal,
+    policy: &ActionPolicy,
+    log: &mut EventLog,
+) -> MissionExecutionLoopResult {
+    let telemetry_updates = phase_transition_loop_telemetry_updates();
+    let task_risk_projections =
+        mission_pack_task_risk_projections(MissionPackKind::PhaseTransition);
+
+    execute_mission_loop(
+        MissionExecutionLoopInput {
+            initial_state,
+            max_ticks: max_steps.min(5),
+            goal,
+            initial_telemetry: TelemetryState::default(),
+            telemetry_updates: &telemetry_updates,
+            policy,
+            task_risk_projections: &task_risk_projections,
+            build_workers: |state, _telemetry| {
+                mission_pack_workers(state, MissionPackKind::PhaseTransition)
+            },
+            build_candidates: |state, _telemetry| phase_transition_loop_candidates(state),
+            evaluate_recovery: |state,
+                                mission,
+                                allocation,
+                                capability_context,
+                                dependency_context,
+                                telemetry| {
+                if telemetry.terrain_stability != TerrainStability::Stable
+                    || !state
+                        .task_executions
+                        .get(&PHASE_ASSIGNMENT_ONE_ID)
+                        .is_some_and(|execution| {
+                            execution.status == TaskExecutionStatus::Interrupted
+                        })
+                {
+                    return None;
+                }
+
+                Some(evaluate_task_recovery_with_context(
+                    state,
+                    mission,
+                    TaskRecoveryRiskState::Safe,
+                    allocation,
+                    capability_context,
+                    dependency_context,
+                    PHASE_ASSIGNMENT_ONE_ID,
+                    TaskRecoveryMode::PreserveProgress,
+                ))
+            },
+        },
+        log,
+    )
+}
+
+fn phase_transition_loop_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
+    if state.task_executions.contains_key(&PHASE_ASSIGNMENT_ONE_ID) {
+        Vec::new()
+    } else {
+        vec![mission_pack_mine_candidate(
+            PHASE_ASSIGNMENT_ONE_ID,
+            mission_pack_mine_task(MissionPackKind::PhaseTransition),
+            AllocationTaskPriority::Primary,
+        )]
+    }
+}
+
+fn phase_transition_loop_telemetry_updates() -> Vec<TelemetryUpdate> {
+    vec![
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(2),
+            value: TerrainStability::Unsafe,
+        },
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(3),
+            value: TerrainStability::Stable,
+        },
+    ]
+}
+
+fn count_mission_loop_outcomes(
+    result: &MissionExecutionLoopResult,
+    risk_assessments: &mut usize,
+    risk_blocks: &mut usize,
+) {
+    for tick in &result.ticks {
+        if let Some(outcome) = &tick.recovery_outcome {
+            if outcome.risk_assessment.is_some() {
+                *risk_assessments += 1;
+            }
+            if outcome.status == MissionRecoveryExecutionStatus::RiskBlocked {
+                *risk_blocks += 1;
+            }
+        }
+        *risk_assessments += tick
+            .controller_outcomes
+            .iter()
+            .filter(|outcome| outcome.risk_assessment.is_some())
+            .count();
+        *risk_blocks += tick
+            .controller_outcomes
+            .iter()
+            .filter(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
+            .count();
+    }
 }
 
 fn run_recovery_shaped_autonomy_branch(
@@ -1393,115 +1594,21 @@ fn mission_pack_assignment_id_for_action(action: &WorkerAction) -> Option<Assign
 
 #[cfg(test)]
 fn mission_pack_phase_sequence() -> Vec<autonomy_sim::MissionPhase> {
-    let mut state = mission_pack_world();
+    let initial_state = mission_pack_world();
     let goal = mission_pack_goal(MissionPackKind::PhaseTransition);
     let policy = mission_pack_policy();
     let mut log = EventLog::new();
-    let mut telemetry = TelemetryState::default();
     let mut phases = Vec::new();
 
-    let mission = mission_pack_mission(&state, &goal, &telemetry);
-    let workers = mission_pack_workers(&state, MissionPackKind::PhaseTransition);
-    let candidates = [mission_pack_mine_candidate(
-        PHASE_ASSIGNMENT_ONE_ID,
-        mission_pack_mine_task(MissionPackKind::PhaseTransition),
-        AllocationTaskPriority::Primary,
-    )];
-    let (capability_context, dependency_context, allocation) =
-        allocate_with_contexts(&state, &mission, &workers, &candidates);
-    phases.push(mission_pack_phase(&state, &mission, &allocation, None, &telemetry).phase);
-
-    let result = execute_controller_tick(
-        &state,
-        &mut log,
-        ControllerExecutionInput {
-            mission: &mission,
-            risk: ControllerRiskState::Nominal,
-            allocation: &allocation,
-            capability_context: &capability_context,
-            dependency_context: &dependency_context,
-            telemetry: &telemetry,
-            policy: &policy,
-            task_risk_projections: &mission_pack_task_risk_projections(
-                MissionPackKind::PhaseTransition,
-            ),
-        },
-    );
-    state = result.final_state;
-    let mission = mission_pack_mission(&state, &goal, &telemetry);
-    phases.push(mission_pack_phase(&state, &mission, &empty_allocation(), None, &telemetry).phase);
-
-    telemetry.terrain_stability = TerrainStability::Unsafe;
-    let mission = mission_pack_mission(&state, &goal, &telemetry);
-    phases.push(mission_pack_phase(&state, &mission, &empty_allocation(), None, &telemetry).phase);
-
-    let result = execute_controller_tick(
-        &state,
-        &mut log,
-        ControllerExecutionInput {
-            mission: &mission,
-            risk: ControllerRiskState::Unsafe,
-            allocation: &empty_allocation(),
-            capability_context: &CapabilityContext::default(),
-            dependency_context: &DependencyContext::default(),
-            telemetry: &telemetry,
-            policy: &policy,
-            task_risk_projections: &mission_pack_task_risk_projections(
-                MissionPackKind::PhaseTransition,
-            ),
-        },
-    );
-    state = result.final_state;
-    telemetry.terrain_stability = TerrainStability::Stable;
-    let mission = mission_pack_mission(&state, &goal, &telemetry);
-    let recovery = evaluate_task_recovery_with_context(
-        &state,
-        &mission,
-        TaskRecoveryRiskState::Safe,
-        &empty_allocation(),
-        &CapabilityContext::default(),
-        &DependencyContext::default(),
-        PHASE_ASSIGNMENT_ONE_ID,
-        TaskRecoveryMode::PreserveProgress,
-    );
-    phases.push(
-        mission_pack_phase(
-            &state,
-            &mission,
-            &empty_allocation(),
-            Some(&recovery),
-            &telemetry,
-        )
-        .phase,
-    );
+    let result = execute_phase_transition_mission_loop(initial_state, 10, &goal, &policy, &mut log);
+    for tick in result.ticks {
+        if !phases.contains(&tick.phase) {
+            phases.push(tick.phase);
+        }
+    }
 
     phases.push(autonomy_sim::MissionPhase::Complete);
     phases
-}
-
-#[cfg(test)]
-fn mission_pack_phase(
-    state: &WorldState,
-    mission: &autonomy_sim::MissionEvaluation,
-    allocation: &AllocationResult,
-    recovery: Option<&autonomy_sim::TaskRecoveryDecision>,
-    telemetry: &TelemetryState,
-) -> autonomy_sim::MissionPhaseEvaluation {
-    autonomy_sim::evaluate_mission_phase(
-        state,
-        autonomy_sim::MissionPhaseInput {
-            current_tick: state.tick,
-            mission,
-            risk: if telemetry.terrain_stability == TerrainStability::Unsafe {
-                autonomy_sim::MissionPhaseRiskState::Unsafe
-            } else {
-                autonomy_sim::MissionPhaseRiskState::Safe
-            },
-            allocation,
-            recovery,
-            execution: autonomy_sim::MissionPhaseExecutionState::Clear,
-        },
-    )
 }
 
 fn mission_pack_task_for_assignment(
@@ -3883,6 +3990,25 @@ mod tests {
         );
 
         let result = run_phase_transition_mission(10, 3);
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::TelemetryUpdated {
+                update: TelemetryUpdate::TerrainStability {
+                    value: TerrainStability::Unsafe,
+                    ..
+                },
+            }
+        )));
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::StartTask {
+                    assignment_id: PHASE_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
         assert!(result.autonomy.events.iter().any(|event| matches!(
             event.kind,
             EventKind::ActionApplied {
