@@ -97,9 +97,9 @@ pub use task::{
     Decision, DecisionKind, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
 };
 pub use worker_adapter::{
-    simulate_worker_adapter_request, validate_worker_adapter_request, WorkerAdapterAction,
-    WorkerAdapterActionKind, WorkerAdapterActionRequest, WorkerAdapterActionResult,
-    WorkerAdapterActionStatus, WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef,
-    WorkerAdapterRejectionReason,
+    convert_adapter_result_to_worker_action, simulate_worker_adapter_request,
+    validate_worker_adapter_request, WorkerAdapterAction, WorkerAdapterActionKind,
+    WorkerAdapterActionRequest, WorkerAdapterActionResult, WorkerAdapterActionStatus,
+    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
 };
 pub use world::WorldState;

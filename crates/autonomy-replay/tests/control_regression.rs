@@ -5,24 +5,26 @@ use autonomy_core::{
     Tick, WorkerId,
 };
 use autonomy_replay::{
-    gate_task_execution_risk, record_action_with_policy, record_adapter_action_result_observed,
-    record_adapter_rejection_observed, replay_events, CommandSource, ControllerExecutionInput,
-    ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog, ExecutionError,
-    OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
+    gate_task_execution_risk, record_action_with_policy, record_adapter_action_request_observed,
+    record_adapter_action_result_observed, record_adapter_declaration_observed,
+    record_adapter_rejection_observed, record_risk_assessed, replay_events, CommandSource,
+    ControllerExecutionInput, ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog,
+    ExecutionError, OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
 };
 use autonomy_sim::{
-    allocate_resources, apply_action, evaluate_local_autonomy_with_context, evaluate_mission_goal,
-    evaluate_mission_outcome, evaluate_task_recovery, simulate_worker_adapter_request,
-    ActionPolicy, AllocationCandidateTask, AllocationResult, AllocationTaskPriority,
-    AllocationWorker, AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
-    ControllerDecisionReason, ControllerDecisionType, ControllerRiskState, DependencyContext,
-    DependencyId, DependencyRequirementStatus, LocalAutonomyDecision, MissionContinuationCondition,
-    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionOutcomeExecutionState,
-    MissionOutcomeInput, MissionOutcomeReason, MissionOutcomeRecoveryState, MissionOutcomeStatus,
-    MissionPhase, MissionPhaseReason, MissionRiskLevel, MissionSafetyPriority, ResourceKind,
-    ResourceNode, ResumeEligibility, Storage, Task, TaskDependency, TaskDuration, TaskKind,
-    TaskRecoveryDecisionType, TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker,
-    WorkerAction, WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
+    allocate_resources, apply_action, convert_adapter_result_to_worker_action,
+    evaluate_local_autonomy_with_context, evaluate_mission_goal, evaluate_mission_outcome,
+    evaluate_task_recovery, simulate_worker_adapter_request, ActionPolicy, AllocationCandidateTask,
+    AllocationResult, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
+    CapabilityContext, CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
+    ControllerRiskState, DependencyContext, DependencyId, DependencyRequirementStatus,
+    LocalAutonomyDecision, MissionContinuationCondition, MissionExecutionDisposition, MissionGoal,
+    MissionGoalKind, MissionOutcomeExecutionState, MissionOutcomeInput, MissionOutcomeReason,
+    MissionOutcomeRecoveryState, MissionOutcomeStatus, MissionPhase, MissionPhaseReason,
+    MissionRiskLevel, MissionSafetyPriority, ResourceKind, ResourceNode, ResumeEligibility,
+    Storage, Task, TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType,
+    TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction,
+    WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
     WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
     WorkerCapability, WorkerRole, WorkerStatus, WorldState,
 };
@@ -462,6 +464,85 @@ fn worker_adapter_evidence_events_are_inert_until_kernel_execution_path() {
             | EventKind::RiskBlockedAction { .. }
             | EventKind::ActionRejected { .. }
     )));
+}
+
+#[test]
+fn simulated_adapter_action_converts_and_routes_through_kernel_authority() {
+    let state = world();
+    let adapter = WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID);
+    let declaration = WorkerAdapterDeclaration::new(
+        adapter,
+        vec![WorkerCapability::Mine],
+        vec![WorkerAdapterActionKind::Move],
+    );
+    let request = WorkerAdapterActionRequest {
+        adapter,
+        action: WorkerAdapterAction::Move {
+            to: Position::new(1, 0),
+        },
+    };
+    let mut log = EventLog::new();
+
+    record_adapter_declaration_observed(&mut log, state.tick, declaration.clone());
+    record_adapter_action_request_observed(&mut log, state.tick, request.clone());
+    let result = simulate_worker_adapter_request(&declaration, &request)
+        .expect("supported request should produce simulated adapter evidence");
+    record_adapter_action_result_observed(&mut log, state.tick, result.clone());
+
+    assert_eq!(
+        replay_events(&state, log.events()).expect("adapter evidence alone should replay inertly"),
+        state
+    );
+    assert!(!log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+
+    let action = convert_adapter_result_to_worker_action(&declaration, &request, &result)
+        .expect("completed adapter result should explicitly convert");
+    let gate = gate_task_execution_risk(&TelemetryState::default(), &action, None);
+    let TaskExecutionRiskGate::Allowed { assessment } = gate else {
+        panic!("nominal telemetry should allow converted adapter action");
+    };
+    record_risk_assessed(&mut log, state.tick, action.clone(), assessment);
+
+    let final_state =
+        record_action_with_policy(&state, &mut log, action, None, &permissive_policy())
+            .expect("converted adapter action should execute through kernel path");
+
+    assert_ne!(final_state, state);
+    assert!(matches!(
+        log.events()[0].kind,
+        EventKind::AdapterDeclarationObserved { .. }
+    ));
+    assert!(matches!(
+        log.events()[1].kind,
+        EventKind::AdapterActionRequestObserved { .. }
+    ));
+    assert!(matches!(
+        log.events()[2].kind,
+        EventKind::AdapterActionResultObserved { .. }
+    ));
+    assert!(matches!(
+        log.events()[3].kind,
+        EventKind::RiskAssessed { .. }
+    ));
+    assert!(matches!(
+        log.events()[4].kind,
+        EventKind::PolicyAccepted { .. }
+    ));
+    assert!(matches!(
+        log.events()[5].kind,
+        EventKind::ActionRequested { .. }
+    ));
+    assert!(matches!(
+        log.events()[6].kind,
+        EventKind::ActionApplied { .. }
+    ));
+    assert_eq!(
+        replay_events(&state, log.events()).expect("converted adapter execution should replay"),
+        final_state
+    );
 }
 
 #[test]

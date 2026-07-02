@@ -677,6 +677,12 @@ fn adapter_rejection_label(reason: &WorkerAdapterRejectionReason) -> String {
                 adapter_action_kind_label(*kind)
             )
         }
+        WorkerAdapterRejectionReason::ResultActionKindMismatch { expected, actual } => format!(
+            "result_action_kind_mismatch|expected={}|actual={}",
+            adapter_action_kind_label(*expected),
+            adapter_action_kind_label(*actual)
+        ),
+        WorkerAdapterRejectionReason::ResultNotCompleted => "result_not_completed".to_string(),
     }
 }
 
