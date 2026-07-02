@@ -1199,11 +1199,99 @@ fn run_capability_reassignment_autonomy_branch(max_steps: u32) -> ComparativeBra
 }
 
 fn run_sequential_recovery_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
-    run_recovery_shaped_autonomy_branch(max_steps, MissionPackKind::SequentialRecovery)
+    run_sequential_recovery_loop_autonomy_branch(max_steps)
 }
 
 fn run_phase_transition_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
     run_phase_transition_loop_autonomy_branch(max_steps)
+}
+
+fn run_sequential_recovery_loop_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
+    let initial_state = mission_pack_world();
+    let objective = mission_pack_objective(MissionPackKind::SequentialRecovery);
+    let goal = mission_pack_goal(MissionPackKind::SequentialRecovery);
+    let policy = mission_pack_policy();
+    let mut log = EventLog::new();
+    let mut risk_assessments = 0usize;
+    let mut risk_blocks = 0usize;
+    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
+
+    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
+    record_mission_pack_plan(
+        &mut log,
+        initial_state.tick,
+        MissionPackKind::SequentialRecovery,
+    );
+
+    let loop_result = execute_sequential_recovery_mission_loop(
+        initial_state.clone(),
+        max_steps,
+        &goal,
+        &policy,
+        &mut log,
+    );
+    count_mission_loop_outcomes(&loop_result, &mut risk_assessments, &mut risk_blocks);
+
+    let mut state = loop_result.final_state;
+    let telemetry = loop_result.final_telemetry;
+    match loop_result.stop_reason {
+        MissionExecutionStopReason::Complete => {
+            stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+        }
+        MissionExecutionStopReason::Blocked => {
+            stop_reason = if risk_blocks > 0 {
+                ComparativeBranchStopReason::RiskBlocked
+            } else {
+                ComparativeBranchStopReason::MaxStepsReached
+            };
+        }
+        MissionExecutionStopReason::Failed => {
+            stop_reason = ComparativeBranchStopReason::VerificationFailed;
+        }
+        MissionExecutionStopReason::MaxTicks => {}
+    }
+
+    if !matches!(
+        stop_reason,
+        ComparativeBranchStopReason::RiskBlocked | ComparativeBranchStopReason::VerificationFailed
+    ) {
+        let assignment = Assignment {
+            id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+            task_id: SEQUENTIAL_TASK_ONE_ID,
+            worker_id: MISSION_PACK_WORKER_ONE_ID,
+        };
+        state = progress_active_task_and_deposit(
+            state,
+            &mut log,
+            &policy,
+            &telemetry,
+            &mut risk_assessments,
+            &mut risk_blocks,
+            &mut stop_reason,
+            &mission_pack_mine_task(MissionPackKind::SequentialRecovery),
+            &assignment,
+            mission_pack_deposit_task(MissionPackKind::SequentialRecovery),
+            mission_pack_deposit_assignment(MissionPackKind::SequentialRecovery),
+        );
+    }
+
+    if objective_satisfied(&state, &objective, MISSION_PACK_STORAGE_ID) {
+        stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
+    }
+
+    finish_branch(BranchFinishInput {
+        control_mode: ControlMode::LocalAutonomy,
+        initial_state,
+        final_state: state,
+        objective,
+        log,
+        telemetry_updates: sequential_recovery_loop_telemetry_updates().len(),
+        risk_assessments,
+        risk_blocks,
+        commands_submitted: 0,
+        commands_applied: 0,
+        stop_reason,
+    })
 }
 
 fn run_phase_transition_loop_autonomy_branch(max_steps: u32) -> ComparativeBranchResult {
@@ -1354,6 +1442,111 @@ fn execute_phase_transition_mission_loop(
     )
 }
 
+fn execute_sequential_recovery_mission_loop(
+    initial_state: WorldState,
+    max_steps: u32,
+    goal: &MissionGoal,
+    policy: &ActionPolicy,
+    log: &mut EventLog,
+) -> MissionExecutionLoopResult {
+    let telemetry_updates = sequential_recovery_loop_telemetry_updates();
+    let task_risk_projections =
+        mission_pack_task_risk_projections(MissionPackKind::SequentialRecovery);
+    let plan_templates = sequential_recovery_plan_templates();
+
+    execute_mission_loop(
+        MissionExecutionLoopInput {
+            initial_state,
+            max_ticks: max_steps.min(5),
+            goal,
+            initial_telemetry: TelemetryState::default(),
+            telemetry_updates: &telemetry_updates,
+            policy,
+            task_risk_projections: &task_risk_projections,
+            build_workers: |state, _telemetry| {
+                mission_pack_workers(state, MissionPackKind::SequentialRecovery)
+            },
+            build_candidates: move |state, telemetry| {
+                sequential_recovery_template_candidates(state, goal, telemetry, &plan_templates)
+            },
+            evaluate_recovery: |state,
+                                mission,
+                                allocation,
+                                capability_context,
+                                dependency_context,
+                                telemetry| {
+                if telemetry.terrain_stability != TerrainStability::Stable
+                    || !state
+                        .task_executions
+                        .get(&SEQUENTIAL_ASSIGNMENT_ONE_ID)
+                        .is_some_and(|execution| {
+                            execution.status == TaskExecutionStatus::Interrupted
+                        })
+                {
+                    return None;
+                }
+
+                Some(evaluate_task_recovery_with_context(
+                    state,
+                    mission,
+                    TaskRecoveryRiskState::Safe,
+                    allocation,
+                    capability_context,
+                    dependency_context,
+                    SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                    TaskRecoveryMode::PreserveProgress,
+                ))
+            },
+        },
+        log,
+    )
+}
+
+fn sequential_recovery_template_candidates(
+    state: &WorldState,
+    goal: &MissionGoal,
+    telemetry: &TelemetryState,
+    templates: &[PlanTemplate],
+) -> Vec<AllocationCandidateTask> {
+    if state
+        .task_executions
+        .contains_key(&SEQUENTIAL_ASSIGNMENT_ONE_ID)
+    {
+        Vec::new()
+    } else {
+        let mission = mission_pack_mission(state, goal, telemetry);
+        let workers = mission_pack_workers(state, MissionPackKind::SequentialRecovery);
+        let selection = select_plan_templates(state, &mission, &workers, templates);
+        selected_template_candidates(&selection)
+    }
+}
+
+fn sequential_recovery_plan_templates() -> Vec<PlanTemplate> {
+    vec![PlanTemplate {
+        id: PlanTemplateId::new(752),
+        kind: PlanTemplateKind::MineThenTransport,
+        priority: 0,
+        candidates: vec![mission_pack_mine_candidate(
+            SEQUENTIAL_ASSIGNMENT_ONE_ID,
+            mission_pack_mine_task(MissionPackKind::SequentialRecovery),
+            AllocationTaskPriority::Primary,
+        )],
+    }]
+}
+
+fn sequential_recovery_loop_telemetry_updates() -> Vec<TelemetryUpdate> {
+    vec![
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(2),
+            value: TerrainStability::Unsafe,
+        },
+        TelemetryUpdate::TerrainStability {
+            tick: Tick::new(3),
+            value: TerrainStability::Stable,
+        },
+    ]
+}
+
 fn phase_transition_template_candidates(
     state: &WorldState,
     goal: &MissionGoal,
@@ -1421,184 +1614,6 @@ fn count_mission_loop_outcomes(
             .filter(|outcome| outcome.status == ControllerExecutionStatus::RiskBlocked)
             .count();
     }
-}
-
-fn run_recovery_shaped_autonomy_branch(
-    max_steps: u32,
-    kind: MissionPackKind,
-) -> ComparativeBranchResult {
-    let initial_state = mission_pack_world();
-    let objective = mission_pack_objective(kind);
-    let goal = mission_pack_goal(kind);
-    let policy = mission_pack_policy();
-    let mut state = initial_state.clone();
-    let mut log = EventLog::new();
-    let mut telemetry = TelemetryState::default();
-    let mut risk_assessments = 0usize;
-    let mut risk_blocks = 0usize;
-    let mut stop_reason = ComparativeBranchStopReason::MaxStepsReached;
-
-    record_objective_accepted(&mut log, initial_state.tick, objective.clone());
-    record_mission_pack_plan(&mut log, initial_state.tick, kind);
-
-    if max_steps >= 1 {
-        let mission = mission_pack_mission(&state, &goal, &telemetry);
-        let workers = mission_pack_workers(&state, kind);
-        let candidates = [mission_pack_mine_candidate(
-            mission_pack_primary_assignment_id(kind),
-            mission_pack_mine_task(kind),
-            AllocationTaskPriority::Primary,
-        )];
-        let (capability_context, dependency_context, allocation) =
-            allocate_with_contexts(&state, &mission, &workers, &candidates);
-        let result = execute_controller_tick(
-            &state,
-            &mut log,
-            ControllerExecutionInput {
-                mission: &mission,
-                risk: ControllerRiskState::Nominal,
-                allocation: &allocation,
-                capability_context: &capability_context,
-                dependency_context: &dependency_context,
-                telemetry: &telemetry,
-                policy: &policy,
-                task_risk_projections: &mission_pack_task_risk_projections(kind),
-            },
-        );
-        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
-        state = result.final_state;
-    }
-
-    if max_steps >= 2 {
-        let mission = mission_pack_mission(&state, &goal, &telemetry);
-        let capability_context = CapabilityContext::default();
-        let dependency_context = DependencyContext::default();
-        let result = execute_controller_tick(
-            &state,
-            &mut log,
-            ControllerExecutionInput {
-                mission: &mission,
-                risk: ControllerRiskState::Nominal,
-                allocation: &empty_allocation(),
-                capability_context: &capability_context,
-                dependency_context: &dependency_context,
-                telemetry: &telemetry,
-                policy: &policy,
-                task_risk_projections: &mission_pack_task_risk_projections(kind),
-            },
-        );
-        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
-        state = result.final_state;
-    }
-
-    if max_steps >= 3 {
-        telemetry.terrain_stability = TerrainStability::Unsafe;
-        let mission = mission_pack_mission(&state, &goal, &telemetry);
-        let capability_context = CapabilityContext::default();
-        let dependency_context = DependencyContext::default();
-        let result = execute_controller_tick(
-            &state,
-            &mut log,
-            ControllerExecutionInput {
-                mission: &mission,
-                risk: ControllerRiskState::Unsafe,
-                allocation: &empty_allocation(),
-                capability_context: &capability_context,
-                dependency_context: &dependency_context,
-                telemetry: &telemetry,
-                policy: &policy,
-                task_risk_projections: &mission_pack_task_risk_projections(kind),
-            },
-        );
-        count_controller_outcomes(&result, &mut risk_assessments, &mut risk_blocks);
-        state = result.final_state;
-    }
-
-    if max_steps >= 4 {
-        telemetry.terrain_stability = TerrainStability::Stable;
-        let mission = mission_pack_mission(&state, &goal, &telemetry);
-        let workers = mission_pack_workers(&state, kind);
-        let candidates: [AllocationCandidateTask; 0] = [];
-        let (capability_context, dependency_context, allocation) =
-            allocate_with_contexts(&state, &mission, &workers, &candidates);
-        let recovery = evaluate_task_recovery_with_context(
-            &state,
-            &mission,
-            TaskRecoveryRiskState::Safe,
-            &allocation,
-            &capability_context,
-            &dependency_context,
-            mission_pack_primary_assignment_id(kind),
-            TaskRecoveryMode::PreserveProgress,
-        );
-        if let Some(action) = task_recovery_decision_to_action(&recovery) {
-            match execute_action_with_risk_projected(
-                &state,
-                &mut log,
-                action.clone(),
-                mission_pack_assignment_id_for_action(&action),
-                &policy,
-                &telemetry,
-                mission_pack_task_proxy_action(&action, kind),
-            ) {
-                Ok(next_state) => {
-                    risk_assessments += 1;
-                    state = next_state;
-                }
-                Err(RiskAwareExecutionError::Blocked) => {
-                    risk_assessments += 1;
-                    risk_blocks += 1;
-                    stop_reason = ComparativeBranchStopReason::RiskBlocked;
-                }
-                Err(RiskAwareExecutionError::Policy) | Err(RiskAwareExecutionError::Reducer) => {
-                    risk_assessments += 1;
-                    stop_reason = ComparativeBranchStopReason::VerificationFailed;
-                }
-            }
-        }
-    }
-
-    if !matches!(
-        stop_reason,
-        ComparativeBranchStopReason::RiskBlocked | ComparativeBranchStopReason::VerificationFailed
-    ) {
-        let assignment = Assignment {
-            id: mission_pack_primary_assignment_id(kind),
-            task_id: mission_pack_mine_task(kind).id,
-            worker_id: MISSION_PACK_WORKER_ONE_ID,
-        };
-        state = progress_active_task_and_deposit(
-            state,
-            &mut log,
-            &policy,
-            &telemetry,
-            &mut risk_assessments,
-            &mut risk_blocks,
-            &mut stop_reason,
-            &mission_pack_mine_task(kind),
-            &assignment,
-            mission_pack_deposit_task(kind),
-            mission_pack_deposit_assignment(kind),
-        );
-    }
-
-    if objective_satisfied(&state, &objective, MISSION_PACK_STORAGE_ID) {
-        stop_reason = ComparativeBranchStopReason::ObjectiveSatisfied;
-    }
-
-    finish_branch(BranchFinishInput {
-        control_mode: ControlMode::LocalAutonomy,
-        initial_state,
-        final_state: state,
-        objective,
-        log,
-        telemetry_updates: 0,
-        risk_assessments,
-        risk_blocks,
-        commands_submitted: 0,
-        commands_applied: 0,
-        stop_reason,
-    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4424,6 +4439,128 @@ mod tests {
             TaskExecutionStatus::Completed
         );
         assert!(result.autonomy.objective_satisfied);
+    }
+
+    #[test]
+    fn sequential_recovery_mission_uses_shared_loop_recovery_path() {
+        let result = run_sequential_recovery_mission(10, 3);
+
+        let updates = result
+            .autonomy
+            .events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                EventKind::TelemetryUpdated {
+                    update: TelemetryUpdate::TerrainStability { value, .. },
+                } => Some(*value),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            updates,
+            vec![TerrainStability::Unsafe, TerrainStability::Stable]
+        );
+        assert_eq!(result.autonomy.telemetry_updates, 2);
+
+        let start_risk = result
+            .autonomy
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::RiskAssessed {
+                        action: WorkerAction::StartTask {
+                            assignment_id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            })
+            .expect("shared loop start should be risk assessed");
+        let start_policy = result
+            .autonomy
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::PolicyAccepted {
+                        action: WorkerAction::StartTask {
+                            assignment_id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            })
+            .expect("shared loop start should pass policy gate");
+        let start_applied = result
+            .autonomy
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::ActionApplied {
+                        action: WorkerAction::StartTask {
+                            assignment_id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            })
+            .expect("shared loop start should apply through reducer event path");
+        assert!(start_risk < start_policy);
+        assert!(start_policy < start_applied);
+
+        let phases = {
+            let initial_state = super::mission_pack_world();
+            let goal = super::mission_pack_goal(super::MissionPackKind::SequentialRecovery);
+            let policy = super::mission_pack_policy();
+            let mut log = crate::event_log::EventLog::new();
+            super::execute_sequential_recovery_mission_loop(
+                initial_state,
+                10,
+                &goal,
+                &policy,
+                &mut log,
+            )
+            .ticks
+            .into_iter()
+            .map(|tick| tick.phase)
+            .collect::<Vec<_>>()
+        };
+        assert!(phases.contains(&MissionPhase::Mitigate));
+        assert!(phases.contains(&MissionPhase::Recover));
+
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::InterruptTask {
+                    assignment_id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert!(result.autonomy.events.iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionApplied {
+                action: WorkerAction::ResumeTask {
+                    assignment_id: SEQUENTIAL_ASSIGNMENT_ONE_ID,
+                    ..
+                },
+                ..
+            }
+        )));
+        assert_eq!(
+            replay_events(&result.autonomy.initial_state, &result.autonomy.events)
+                .expect("autonomy replay should work"),
+            result.autonomy.final_state
+        );
     }
 
     #[test]
