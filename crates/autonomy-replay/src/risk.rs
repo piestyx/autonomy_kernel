@@ -11,12 +11,10 @@ use autonomy_sim::{
 use crate::{
     event_log::{
         record_action_with_policy, record_objective_accepted, record_risk_assessed,
-        record_risk_blocked_action, record_telemetry_updated, EventEnvelope, EventLog,
+        record_risk_blocked_action, EventEnvelope, EventLog,
     },
     run_capsule::{build_run_capsule, RunCapsule},
-    telemetry::{
-        apply_due_telemetry_updates, PowerMargin, TelemetryState, TelemetryUpdate, TerrainStability,
-    },
+    telemetry::{PowerMargin, TelemetryState, TerrainStability},
     verification::verify_replay,
 };
 
@@ -541,12 +539,8 @@ fn run_risk_shift_mining_with_config(config: RiskRunConfig) -> RiskRunResult {
     let initial_state = build_mining_bootstrap_world();
     let objective = risk_shift_mining_objective();
     let mut state = initial_state.clone();
-    let mut telemetry = TelemetryState::default();
-    let telemetry_updates = [TelemetryUpdate::TerrainStability {
-        tick: Tick::new(2),
-        value: TerrainStability::Unsafe,
-    }];
-    let mut applied_updates = [false];
+    let telemetry = TelemetryState::default();
+    let risk_windows = risk_shift_mining_windows();
     let policy = risk_shift_mining_policy();
     let mut log = EventLog::new();
     let mut risk_assessments = 0usize;
@@ -562,19 +556,11 @@ fn run_risk_shift_mining_with_config(config: RiskRunConfig) -> RiskRunResult {
             break;
         }
 
-        for update in apply_due_telemetry_updates(
-            &mut telemetry,
-            state.tick,
-            &telemetry_updates,
-            &mut applied_updates,
-        ) {
-            record_telemetry_updated(&mut log, state.tick, update);
-        }
-
         let Some(action) = actions.get(step_index as usize).cloned() else {
             break;
         };
-        let assessment = assess_action_risk(&telemetry, &action);
+        let assessment =
+            assess_action_risk_with_windows(&telemetry, &action, state.tick, &risk_windows);
         risk_assessments += 1;
         record_risk_assessed(&mut log, state.tick, action.clone(), assessment.clone());
 
@@ -612,7 +598,7 @@ fn run_risk_shift_mining_with_config(config: RiskRunConfig) -> RiskRunResult {
         scenario_name: config.scenario_name.to_string(),
         status,
         max_steps: config.max_steps,
-        telemetry_updates: telemetry_updates.len(),
+        telemetry_updates: 0,
         risk_assessments,
         risk_blocks,
         replay_verified,
@@ -625,6 +611,23 @@ fn run_risk_shift_mining_with_config(config: RiskRunConfig) -> RiskRunResult {
         final_state: state,
         events,
     }
+}
+
+fn risk_shift_mining_windows() -> Vec<RiskWindow> {
+    vec![RiskWindow {
+        id: RiskWindowId::new(1),
+        start_tick: Tick::new(2),
+        end_tick: Tick::new(4),
+        level: RiskLevel::Blocked,
+        scope: RiskWindowScope {
+            workers: vec![MINING_BOOTSTRAP_WORKER_ID],
+            actions: vec![RiskWindowActionSelector::Mine],
+            resources: vec![RiskWindowResourceSelector::ResourceNode(
+                MINING_BOOTSTRAP_NODE_ID,
+            )],
+            zones: Vec::new(),
+        },
+    }]
 }
 
 fn scripted_risk_actions() -> Vec<WorkerAction> {
@@ -1169,7 +1172,7 @@ mod tests {
 
         assert_eq!(result.scenario_name, "risk-shift-mining");
         assert_eq!(result.max_steps, 10);
-        assert_eq!(result.telemetry_updates, 1);
+        assert_eq!(result.telemetry_updates, 0);
         assert_eq!(result.risk_assessments, 3);
         assert_eq!(result.risk_blocks, 1);
         assert!(result.replay_verified);
@@ -1179,6 +1182,32 @@ mod tests {
 
         let replayed = replay_events(&result.initial_state, &result.events).expect("replay works");
         assert_eq!(replayed, result.final_state);
+    }
+
+    #[test]
+    fn risk_shift_mining_uses_explicit_risk_window_for_block() {
+        let result = run_risk_shift_mining(10);
+
+        assert!(result.events.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::RiskAssessed {
+                assessment,
+                action: WorkerAction::Mine { .. },
+            } if event.tick == Tick::new(2)
+                && assessment.reasons == vec![RiskReason::RiskWindowBlocked]
+        )));
+        assert!(result.events.iter().any(|event| matches!(
+            &event.kind,
+            EventKind::RiskBlockedAction {
+                assessment,
+                action: WorkerAction::Mine { .. },
+            } if event.tick == Tick::new(2)
+                && assessment.reasons == vec![RiskReason::RiskWindowBlocked]
+        )));
+        assert!(!result
+            .events
+            .iter()
+            .any(|event| matches!(event.kind, EventKind::TelemetryUpdated { .. })));
     }
 
     #[test]
@@ -1218,14 +1247,14 @@ mod tests {
     }
 
     #[test]
-    fn capsule_and_artifact_include_telemetry_and_risk_events() {
+    fn capsule_and_artifact_include_window_risk_events() {
         let result = run_risk_shift_mining(10);
         let capsule = risk_run_capsule(&result);
         let output = export_run_capsule_lines(&capsule);
 
-        assert!(output.contains("TelemetryUpdated"));
         assert!(output.contains("RiskAssessed"));
         assert!(output.contains("RiskBlockedAction"));
+        assert!(output.contains("risk_window_blocked"));
         assert!(!output.contains("/home/"));
         assert!(!output.contains("timestamp"));
     }

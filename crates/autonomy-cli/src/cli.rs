@@ -984,12 +984,12 @@ mod tests {
         assert!(first.contains("risk_run: risk-shift-mining\n"));
         assert!(first.contains("status: passed\n"));
         assert!(first.contains("max_steps: 10\n"));
-        assert!(first.contains("telemetry_updates: 1\n"));
+        assert!(first.contains("telemetry_updates: 0\n"));
         assert!(first.contains("risk_assessments: 3\n"));
         assert!(first.contains("risk_blocks: 1\n"));
         assert!(first.contains("replay_verified: true\n"));
         assert!(first.contains("objective_satisfied: false\n"));
-        assert!(first.contains("events: 12\n"));
+        assert!(first.contains("events: 11\n"));
         assert!(first.contains("final_tick: 2\n"));
         assert!(first.contains("stop_reason: risk_blocked\n"));
         assert!(first.contains("capsule_fingerprint: fp:"));
