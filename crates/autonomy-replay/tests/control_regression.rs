@@ -12,20 +12,19 @@ use autonomy_replay::{
 };
 use autonomy_sim::{
     allocate_resources, apply_action, evaluate_local_autonomy_with_context, evaluate_mission_goal,
-    evaluate_mission_outcome, evaluate_task_recovery, ActionPolicy, AllocationCandidateTask,
-    AllocationResult, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
-    CapabilityContext, CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
-    ControllerRiskState, DependencyContext, DependencyId, DependencyRequirementStatus,
-    LocalAutonomyDecision, MissionContinuationCondition, MissionExecutionDisposition, MissionGoal,
-    MissionGoalKind, MissionOutcomeExecutionState, MissionOutcomeInput, MissionOutcomeReason,
-    MissionOutcomeRecoveryState, MissionOutcomeStatus, MissionPhase, MissionPhaseReason,
-    MissionRiskLevel, MissionSafetyPriority, ResourceKind, ResourceNode, ResumeEligibility,
-    Storage, Task, TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType,
-    TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction,
-    WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
-    WorkerAdapterActionResult, WorkerAdapterActionStatus, WorkerAdapterDeclaration,
-    WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason, WorkerCapability, WorkerRole,
-    WorkerStatus, WorldState,
+    evaluate_mission_outcome, evaluate_task_recovery, simulate_worker_adapter_request,
+    ActionPolicy, AllocationCandidateTask, AllocationResult, AllocationTaskPriority,
+    AllocationWorker, AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
+    ControllerDecisionReason, ControllerDecisionType, ControllerRiskState, DependencyContext,
+    DependencyId, DependencyRequirementStatus, LocalAutonomyDecision, MissionContinuationCondition,
+    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionOutcomeExecutionState,
+    MissionOutcomeInput, MissionOutcomeReason, MissionOutcomeRecoveryState, MissionOutcomeStatus,
+    MissionPhase, MissionPhaseReason, MissionRiskLevel, MissionSafetyPriority, ResourceKind,
+    ResourceNode, ResumeEligibility, Storage, Task, TaskDependency, TaskDuration, TaskKind,
+    TaskRecoveryDecisionType, TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker,
+    WorkerAction, WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
+    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
+    WorkerCapability, WorkerRole, WorkerStatus, WorldState,
 };
 
 const OBJECTIVE_ID: ObjectiveId = ObjectiveId(9100);
@@ -425,17 +424,22 @@ fn worker_adapter_contract_cannot_bypass_kernel_event_path() {
 fn worker_adapter_evidence_events_are_inert_until_kernel_execution_path() {
     let state = world();
     let adapter = WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID);
-    let mut log = EventLog::new();
-
-    record_adapter_action_result_observed(
-        &mut log,
-        state.tick,
-        WorkerAdapterActionResult {
-            adapter,
-            action_kind: WorkerAdapterActionKind::Move,
-            status: WorkerAdapterActionStatus::Completed,
-        },
+    let declaration = WorkerAdapterDeclaration::new(
+        adapter,
+        vec![WorkerCapability::Mine],
+        vec![WorkerAdapterActionKind::Move],
     );
+    let request = WorkerAdapterActionRequest {
+        adapter,
+        action: WorkerAdapterAction::Move {
+            to: Position::new(1, 0),
+        },
+    };
+    let mut log = EventLog::new();
+    let result = simulate_worker_adapter_request(&declaration, &request)
+        .expect("supported request should produce simulated adapter evidence");
+
+    record_adapter_action_result_observed(&mut log, state.tick, result);
     record_adapter_rejection_observed(
         &mut log,
         state.tick,

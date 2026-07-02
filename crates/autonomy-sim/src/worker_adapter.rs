@@ -193,6 +193,29 @@ pub fn validate_worker_adapter_request(
     Ok(worker_action_from_adapter_request(request))
 }
 
+pub fn simulate_worker_adapter_request(
+    declaration: &WorkerAdapterDeclaration,
+    request: &WorkerAdapterActionRequest,
+) -> Result<WorkerAdapterActionResult, WorkerAdapterRejectionReason> {
+    if request.adapter != declaration.adapter {
+        return Err(WorkerAdapterRejectionReason::AdapterMismatch {
+            expected: declaration.adapter,
+            actual: request.adapter,
+        });
+    }
+
+    let kind = request.action_kind();
+    if !declaration.supports(kind) {
+        return Err(WorkerAdapterRejectionReason::UnsupportedActionKind { kind });
+    }
+
+    Ok(WorkerAdapterActionResult {
+        adapter: request.adapter,
+        action_kind: kind,
+        status: WorkerAdapterActionStatus::Completed,
+    })
+}
+
 fn worker_action_from_adapter_request(request: &WorkerAdapterActionRequest) -> WorkerAction {
     let worker_id = request.adapter.worker_id;
     match request.action {
@@ -255,9 +278,10 @@ mod tests {
     };
 
     use super::{
-        validate_worker_adapter_request, WorkerAdapterAction, WorkerAdapterActionKind,
-        WorkerAdapterActionRequest, WorkerAdapterActionResult, WorkerAdapterActionStatus,
-        WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
+        simulate_worker_adapter_request, validate_worker_adapter_request, WorkerAdapterAction,
+        WorkerAdapterActionKind, WorkerAdapterActionRequest, WorkerAdapterActionResult,
+        WorkerAdapterActionStatus, WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef,
+        WorkerAdapterRejectionReason,
     };
 
     #[test]
@@ -369,6 +393,67 @@ mod tests {
         };
 
         assert_eq!(state, build_mining_bootstrap_world());
+        assert_eq!(result.status, WorkerAdapterActionStatus::Completed);
+    }
+
+    #[test]
+    fn simulated_adapter_request_is_deterministic() {
+        let declaration = declaration_with(
+            vec![WorkerCapability::Mine],
+            vec![WorkerAdapterActionKind::Move],
+        );
+        let request = request(WorkerAdapterAction::Move {
+            to: Position::new(1, 0),
+        });
+
+        let first = simulate_worker_adapter_request(&declaration, &request);
+        let second = simulate_worker_adapter_request(&declaration, &request);
+
+        assert_eq!(first, second);
+        assert_eq!(
+            first,
+            Ok(WorkerAdapterActionResult {
+                adapter: adapter_ref(),
+                action_kind: WorkerAdapterActionKind::Move,
+                status: WorkerAdapterActionStatus::Completed,
+            })
+        );
+    }
+
+    #[test]
+    fn unsupported_simulated_action_is_adapter_rejection_only() {
+        let declaration = declaration_with(
+            vec![WorkerCapability::Mine],
+            vec![WorkerAdapterActionKind::Mine],
+        );
+        let request = request(WorkerAdapterAction::Deposit {
+            storage_id: crate::MINING_BOOTSTRAP_STORAGE_ID,
+        });
+
+        assert_eq!(
+            simulate_worker_adapter_request(&declaration, &request),
+            Err(WorkerAdapterRejectionReason::UnsupportedActionKind {
+                kind: WorkerAdapterActionKind::Deposit,
+            })
+        );
+    }
+
+    #[test]
+    fn simulated_adapter_result_does_not_mutate_or_execute_world_state() {
+        let state = build_mining_bootstrap_world();
+        let before = state.clone();
+        let declaration = declaration_with(
+            vec![WorkerCapability::Mine],
+            vec![WorkerAdapterActionKind::Move],
+        );
+        let request = request(WorkerAdapterAction::Move {
+            to: Position::new(1, 0),
+        });
+
+        let result = simulate_worker_adapter_request(&declaration, &request)
+            .expect("supported request should produce simulated result");
+
+        assert_eq!(state, before);
         assert_eq!(result.status, WorkerAdapterActionStatus::Completed);
     }
 
