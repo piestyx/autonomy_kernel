@@ -45,6 +45,30 @@ The current implementation also models local worker disablement and repair. Disa
 
 The current implementation includes a minimal scheduler that emits next worker actions for existing assignments. Scheduler output is not execution authority. Scheduled actions must still pass through policy gates before reducer execution.
 
+## Mission Control Boundaries
+
+The current mission-control layer adds mission goals, multi-tick task execution,
+allocation, recovery, phases, outcomes, capability/dependency gates, static plan
+templates, risk windows, bounded controller decisions, risk-triggered
+replanning, a controller execution harness, and a shared deterministic mission
+loop.
+
+These surfaces remain bounded and deterministic:
+
+- Mission, phase, outcome, allocation, template, recovery, and replanning
+  evaluation are pure/non-mutating.
+- Static plan templates emit ordered candidate work only; they do not execute
+  actions.
+- Controller decisions are proposals to continue, interrupt, start, wait, or
+  no-op; they are not execution authority.
+- The controller execution harness routes actionable decisions through risk,
+  policy, reducer, event, and replay paths.
+- Risk blocking happens before reducer mutation and remains distinct from policy
+  rejection and reducer invalidity.
+- Focused control regression tests cover authority boundaries,
+  risk-before-mutation, eligibility gates, recovery semantics, latency
+  eligibility, and deterministic outcome precedence.
+
 Accepted proposals create objective, decision, task, and assignment records through explicit lifecycle events. They do not directly execute actions and do not bypass scheduler or policy validation.
 
 ## Layered Authority

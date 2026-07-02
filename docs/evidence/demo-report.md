@@ -108,6 +108,6 @@ Demo reports are derived evidence only. They do not:
 Run capsules, causal artifacts, verification reports, and operator reports remain
 separate evidence surfaces.
 
-Demo QA expectations are recorded in `docs/demo-qa.md`.
-The demo narrative pack is split across `docs/demo-script.md`,
-`docs/demo-walkthrough.md`, and `docs/demo-commands.md`.
+Demo QA expectations are recorded in `docs/demos/demo-qa.md`.
+The demo narrative pack is split across `docs/demos/demo-script.md`,
+`docs/demos/demo-walkthrough.md`, and `docs/demos/demo-commands.md`.

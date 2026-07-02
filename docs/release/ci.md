@@ -42,7 +42,8 @@ cargo run -p autonomy-cli -- export-capsule scheduled-mining lines
 ```
 
 The smoke checks intentionally cover one representative scheduled scenario. Unit
-tests cover the full known scenario set.
+tests cover the full known scenario set, including mission-control regression
+tests and deterministic comparative runs.
 
 ## BEAM Gate
 
@@ -85,6 +86,10 @@ cargo clippy --all-targets --all-features -- -D warnings
 git diff --check
 cargo run -p autonomy-cli -- verify-scenario scheduled-mining
 cargo run -p autonomy-cli -- operator-report scheduled-mining lines
+cargo run -p autonomy-cli -- list-runs
+cargo run -p autonomy-cli -- run-comparative latency-critical-mission 10 3
+cargo run -p autonomy-cli -- run-comparative multi-risk-mission 14 3
+cargo run -p autonomy-cli -- demo-report latency-critical-mission-evidence markdown
 
 cd adapters/beam
 mix format --check-formatted
@@ -94,8 +99,13 @@ mix test
 The local commands do not prove that GitHub Actions has passed remotely. They
 only verify the same quality gate inputs in the local environment.
 
-For V1 tag preparation, complete `docs/v1-tag-checklist.md` after local checks
-and after observing a green GitHub Actions run on the target commit.
+For tag preparation, complete the checklist for the target milestone after local
+checks and after observing a green GitHub Actions run on the target commit:
+
+- `docs/releasev1-tag-checklist.md` for the V1 kernel/evidence spine.
+- `docs/release/v0.2-tag-checklist.md` for the latency/risk demo layer.
+- `docs/release/v0.3-tag-checklist.md` for the mission-aware deterministic local
+  control prototype.
 
 ## Non-Goals
 

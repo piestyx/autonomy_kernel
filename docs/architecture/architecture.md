@@ -56,6 +56,17 @@ Scripted Local Proposer -> Risk / Policy Gate -> Reducer / Event Log
 
 Multi-Asset:
 Scripted Assignments -> Policy Gate -> Reducer / Event Log
+
+Mission Control:
+Mission Goal / Phase / Outcome
+    -> Capability + Dependency Eligibility
+    -> Static Template Candidates
+    -> Allocation / Recovery / Replanning
+    -> Controller Decision
+    -> Harness
+    -> Risk Gate
+    -> Policy Gate
+    -> Reducer / Event Log
 ```
 
 ## Authority Model
@@ -70,6 +81,10 @@ Rust owns deterministic kernel semantics:
 - deterministic comparative branch orchestration;
 - deterministic bounded proposal suggestions;
 - deterministic scripted multi-worker/multi-asset run orchestration;
+- deterministic mission goals, task execution state, capability/dependency
+  eligibility, plan template candidate generation, allocation, recovery,
+  phase/outcome evaluation, bounded controller decisions, risk replanning, and
+  controller harness execution;
 - reducer and world-state transition rules;
 - event recording;
 - replay;
@@ -122,6 +137,23 @@ was blocked because current deterministic telemetry made it unsafe to attempt.
 Risk blocking happens before reducer mutation and does not replace policy or
 reducer validation.
 
+## Mission Control Boundary
+
+The mission-control layer is bounded and deterministic. Mission goals, phases,
+outcomes, capability checks, dependency checks, static plan templates,
+allocation, recovery, controller decisions, and replanning are pure decision or
+classification surfaces until the controller execution harness converts an
+actionable decision into an existing worker action.
+
+The harness is not an execution authority. It routes any actionable controller
+decision through the same risk, policy, reducer, event, and replay paths used by
+other executable work. Risk blocking, policy rejection, and reducer rejection
+remain distinct outcomes.
+
+Static plan templates produce ordered candidate work only. They do not execute
+actions, optimize plans, or bypass capability, dependency, risk, policy, or
+reducer gates.
+
 ## Reducer and Event Log
 
 World-state changes happen through reducer semantics. Successful actions advance
@@ -166,12 +198,15 @@ policy, proposal, replay, or artifact logic.
 - `autonomy-core`: typed identifiers, ticks, positions, quantities, errors, and
   deterministic fingerprints.
 - `autonomy-sim`: grid-world entities, worker status, reducer, policies,
-  proposals, objectives, tasks, assignments, scheduler, and scenario
+  proposals, objectives, tasks, assignments, scheduler, mission goals, mission
+  phases/outcomes, task recovery, capability/dependency eligibility, plan
+  templates, allocation, bounded controller decisions, replanning, and scenario
   construction helpers.
 - `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
   capsules, verification, manifests, operator reports, continuous runs,
   delayed-command latency runs, telemetry/risk runs, comparative runs, bounded
-  proposal runs, multi-asset runs, demo reports, and scenario runners.
+  proposal runs, multi-asset runs, demo reports, risk windows, controller
+  execution harness, mission execution loop, and scenario runners.
 - `autonomy-cli`: deterministic process boundary for known scenario execution and
   evidence export.
 
@@ -186,24 +221,25 @@ tags, or change runtime behavior.
 
 ## Current Limits
 
-V1 is intentionally narrow:
+The current repository is intentionally narrow:
 
 - toy deterministic grid-world only;
 - no real robot control;
 - no networking or HTTP;
 - no persistence system;
 - no live LLM/provider calls;
-- no live intelligence layer or autonomous planner;
+- no live intelligence layer, live LLM planning, or general planner;
 - no production distributed runtime;
 - no graph viewer or dashboard;
 - no cryptographic signing or tamper-proof audit;
 - no broad natural-language planning;
-- no general scheduler, planner, or constraint engine.
-- no real-time latency model, stochastic environment, competing-world
-  simulation, or autonomy-vs-manual comparison layer.
-- no real sensor telemetry, stochastic risk model, or autonomous intervention
-  comparison layer.
+- no general scheduler, planner, optimizer, or learned constraint engine;
+- no real-time latency model, stochastic environment, or competing-world
+  simulation;
+- no real sensor telemetry or stochastic risk model;
 - no live intelligence layer; local autonomy in comparative runs is scripted
   bounded deterministic control.
 - no dynamic multi-worker planner, swarm intelligence, or real asset
   coordination layer.
+- no production mission execution, safety certification, persistence, UI, or
+  networking.

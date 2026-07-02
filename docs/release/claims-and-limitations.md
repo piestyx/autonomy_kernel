@@ -1,6 +1,7 @@
 # Claims and Limitations
 
-This document records the intended public posture for the V1 candidate.
+This document records the intended public posture for the current deterministic
+prototype and milestone candidates.
 
 ## Accurate Claims
 
@@ -12,13 +13,17 @@ It is accurate to describe the current repository as:
 - a replayable scenario evidence system;
 - a Rust kernel with explicit reducer, policy, scheduler, proposal, replay, and
   artifact boundaries;
+- a mission-aware deterministic local control prototype with bounded mission
+  goals, task execution state, allocation, controller decisions, recovery,
+  phases, capabilities, dependencies, templates, risk windows, outcomes, and
+  control regression tests;
 - a repository with deterministic run capsules, fingerprints, verification
   reports, scenario manifests, operator reports, a Rust CLI, an optional BEAM
   adapter, and CI quality gate.
 
 ## Explicit Limitations
 
-V1 does not implement:
+The current repository does not implement:
 
 - real robot control;
 - real distributed control;
@@ -26,6 +31,7 @@ V1 does not implement:
 - database or file-backed persistence;
 - live LLM/provider calls;
 - broad natural-language planning;
+- a general planner, optimizer, or learned scheduling system;
 - production BEAM supervision;
 - distributed BEAM clustering;
 - NIFs, Rustler, or FFI;
@@ -44,9 +50,15 @@ cryptographic proofs and do not provide tamper resistance.
 
 ## Scenario Limits
 
-The current scenarios are fixed deterministic flows over a toy grid-world. They
-prove the current kernel spine, not real-world operational readiness.
+The current scenarios and runs are deterministic flows over a toy grid-world.
+They prove the current kernel spine and bounded mission-control behavior, not
+real-world operational readiness.
 
 The scheduler is minimal and domain-specific. The proposal adapter parses strict
 structured text and does not perform natural-language understanding. Policy
 validation is limited to the current direct worker action model.
+
+Mission-control behavior is bounded and scripted. The controller and replanning
+layers emit deterministic decisions that still route through risk, policy,
+reducer, event, and replay paths. Static plan templates generate candidate work
+only; they are not a general planner.

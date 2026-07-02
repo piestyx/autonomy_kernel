@@ -9,7 +9,7 @@ auditability, failure isolation, and constraint enforcement.
 
 ## What This Is
 
-Autonomy Kernel V1 demonstrates the deterministic evidence spine for bounded
+Autonomy Kernel demonstrates the deterministic evidence spine for bounded
 semi-autonomous execution:
 
 - proposals are parsed and validated before they become kernel work;
@@ -36,7 +36,7 @@ Reasoning and execution are separate concerns. A model, operator, deterministic
 rule, or future planner may propose work, but state changes must flow through the
 kernel and be represented by events.
 
-## V1 Capabilities
+## Capabilities
 
 The repository currently includes:
 
@@ -154,17 +154,17 @@ cargo run -q -p autonomy-cli -- demo-report latency-risk-demo markdown
 ```
 
 The examples use `cargo run -q` so captured stdout contains only CLI output.
-The demo narrative pack in `docs/demo-script.md`, `docs/demo-walkthrough.md`,
-and `docs/demo-commands.md` gives a conservative presentation path for the
+The demo narrative pack in `docs/demos/demo-script.md`, `docs/demos/demo-walkthrough.md`,
+and `docs/demos/demo-commands.md` gives a conservative presentation path for the
 latency/risk demo.
-The control milestone review in `docs/control-readiness-review.md` summarizes
+The control milestone review in `docs/release/control-readiness-review.md` summarizes
 current control capability, evidence, limitations, and next engineering risks.
-The `docs/v0.3-tag-checklist.md` file records the mission-aware deterministic
+The `docs/release/v0.3-tag-checklist.md` file records the mission-aware deterministic
 local control prototype checklist for a human-managed `v0.3.0` tag candidate.
 
 ## Evidence Artifacts
 
-Autonomy Kernel V1 provides several derived evidence formats:
+Autonomy Kernel provides several derived evidence formats:
 
 - **Causal artifacts**: compact graph exports derived from event streams.
 - **Run capsules**: deterministic proof bundles containing scenario metadata,
@@ -243,13 +243,15 @@ Current limitations:
 - the world model is a toy deterministic grid-world;
 - the scheduler is minimal and domain-specific;
 - the continuous run driver is deterministic and scripted;
-- the multi-worker run is scripted and does not implement dynamic allocation,
-  planner behavior, or swarm intelligence;
+- the multi-worker and mission-control runs are deterministic and bounded; they
+  do not implement general planning, optimization, or swarm intelligence;
 - the latency model is deterministic ticks only, with no real-time delay,
   networking, or operator transport;
 - bounded proposal sources are deterministic and scripted, not live intelligence;
 - proposal parsing is strict structured text, not natural-language planning;
 - policy validation is limited to current direct worker actions;
+- mission-control decisions still route through risk, policy, reducer, event,
+  and replay paths;
 - event logs and capsules are in-memory/stdout workflows unless future work adds
   persistence;
 - fingerprints are equivalence aids only.
@@ -264,18 +266,26 @@ crates/
   autonomy-cli/       deterministic CLI boundary
 adapters/
   beam/               optional BEAM supervision adapter
-docs/                 public architecture, CLI, CI, evidence, and release docs
+docs/                 
+  architecture/       public architecture docs
+  cli/                cli docs
+  demos/              demos docs
+  evidence/           evidence docs
+  release/            release docs
+  runs/               run docs
 scenarios/            scenario documentation
 ```
 
 ## Status
 
-This repository currently has two release-prep tracks:
+This repository currently has three release-prep tracks:
 
 - V1 candidate: the deterministic kernel/evidence spine, tracked in
-  `docs/v1-tag-checklist.md`;
+  `docs/release/v1-tag-checklist.md`;
 - `v0.2.0` candidate: the deterministic latency/risk demo layer, tracked in
-  `docs/v0.2-tag-checklist.md`.
+  `docs/release/v0.2-tag-checklist.md`.
+- `v0.3.0` candidate: the mission-aware local control layer, tracked in
+  `docs/release/v0.3-tag-checklist.md`.
 
 No tag is created by the repository contents alone. Tag creation remains a human
 operator step.

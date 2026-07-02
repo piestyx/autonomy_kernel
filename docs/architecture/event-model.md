@@ -4,7 +4,11 @@ Autonomy Kernel is planned around an append-only event model. Events describe ac
 
 Events should be deterministic, structured, and sufficient for causal inspection.
 
-WP03 extends the in-memory event layer with the first causal lineage records for objectives, decisions, tasks, assignments, and assigned worker actions. Persistence, scheduling, planning, constraint validation, and full graph validation remain future work.
+WP03 introduced the in-memory event layer with the first causal lineage records
+for objectives, decisions, tasks, assignments, and assigned worker actions.
+Later work added scheduler, policy, proposal, telemetry/risk, failure/recovery,
+capsule, verification, report, and mission-control evidence surfaces. Persistence,
+live planning, and production distributed runtime support remain out of scope.
 
 WP04 uses these records in the mining bootstrap scenario to show a complete deterministic event chain from objective acceptance through assigned worker actions and replayed state change. The scenario uses fixed inputs and manual task/assignment construction.
 
@@ -27,9 +31,9 @@ Event properties include:
 - Event category.
 - Logical tick.
 - Structured payload.
-- Causal parent references where applicable in later work.
-- Actor or layer responsible for emission in later work.
-- State hash or transition hash where applicable in later work.
+- Causal parent references where applicable.
+- Actor or layer responsible for emission where applicable.
+- State hash or transition hash if a future milestone adds them.
 
 The implemented envelope contains an `EventId`, a `Tick`, and an event kind. Event IDs start at `EventId(1)` in an `EventLog` and increase deterministically as events are appended.
 

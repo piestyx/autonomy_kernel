@@ -67,6 +67,15 @@ WP30 adds `multi-worker-mining`, a scripted deterministic multi-worker/multi-ass
 two workers, two resource nodes, a shared storage target, fixed assignments, and replay-verified
 event evidence without adding dynamic planning or swarm behavior.
 
+WP31-WP53 add the mission-aware deterministic local control prototype layer. This includes mission
+goals and progress evaluation, multi-tick task execution, deterministic allocation, bounded
+controller decisions, risk-triggered replanning, controller harness execution, task recovery,
+mission phases and outcomes, capability/dependency eligibility, static plan template candidate
+generation, deterministic risk windows, a shared mission loop, latency-critical and multi-risk
+comparative demos, a bounded mission scenario pack, a latency-critical evidence bundle, a focused
+control regression suite, and v0.3.0 readiness documentation. These additions remain bounded,
+scripted, deterministic, and gate-routed; they do not add a general planner or production runtime.
+
 ## Included in V1
 
 V1 includes:
@@ -101,6 +110,18 @@ V1 includes:
 - Deterministic demo report bundle for latency/risk evidence summaries.
 - Demo narrative documentation for presenting the latency/risk report and related commands.
 - Deterministic multi-worker/multi-asset run using scripted assignments and shared storage.
+- Deterministic mission goals, mission phases, and mission outcome classification.
+- Multi-tick task execution with explicit interrupt, abort, resume, recovery, and completion
+  semantics.
+- Pure capability-aware and dependency-aware allocation/recovery eligibility.
+- Static bounded plan templates that emit candidate work only.
+- Bounded local controller decisions routed through a controller execution harness.
+- Risk-triggered replanning, centralized task execution risk gates, and deterministic risk windows.
+- Shared deterministic mission execution loop for composing existing primitives over ticks.
+- Latency-critical, multi-risk, and bounded mission-pack comparative runs.
+- Latency-critical evidence bundle derived from existing replay/capsule data.
+- Focused control regression suite for authority, risk, eligibility, recovery, latency, and outcome
+  invariants.
 - GitHub Actions CI workflow for local project quality gates.
 
 ## Excluded from V1
@@ -119,7 +140,7 @@ V1 excludes:
 - Advanced routing.
 - Dynamic hierarchy.
 - General rule engine or dynamic constraint learning.
-- General planner or automatic objective decomposition.
+- General planner, optimizer, or automatic objective decomposition.
 - Prompt templates, token accounting, provider routing, or HTTP clients.
 - Full pathfinding or route planning.
 - Graph viewer or interactive UI.
@@ -137,6 +158,8 @@ V1 excludes:
   networking, persistence, or cryptographic security.
 - Dynamic multi-worker planning, swarm intelligence, networking-backed asset coordination, or
   real robotics integration.
+- Mission-control claims beyond the deterministic prototype behavior covered by replay, CLI
+  smoke checks, and regression tests.
 
 ## Initial Scenario Shape
 
@@ -170,6 +193,10 @@ The grid world should provide enough complexity to expose coordination problems 
 - Concise demo reporting derived from existing evidence.
 - Human-facing demo script, walkthrough, and command reference for the latency/risk evidence.
 - Deterministic multi-worker assignment context and shared-storage evidence.
+- Mission-aware local control under bounded scripted risk, capability, dependency, recovery, and
+  phase/outcome conditions.
+- Focused invariant tests for authority boundaries, risk-before-mutation, recovery, eligibility,
+  controller non-authority, and latency eligibility.
 - CI smoke checks for the representative scheduled-mining path.
 - Minimal scheduler output for existing assignments.
 - Causal graph extraction from event streams.

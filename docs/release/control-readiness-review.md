@@ -1,8 +1,9 @@
 # Control Readiness Review Pack
 
 This review summarizes the current deterministic control capability after the
-mission-aware control primitives, comparative demos, evidence bundle, and
-bounded mission scenario pack have been added.
+mission-aware control primitives, comparative demos, evidence bundle, bounded
+mission scenario pack, shared mission loop, outcome model, and focused control
+regression suite have been added.
 
 This is a prototype review. It does not claim production robotics readiness,
 real-world safety certification, cryptographic proof, live AI planning, or a
@@ -12,12 +13,13 @@ general planner.
 
 | Area | Implemented behavior | Evidence path |
 |---|---|---|
-| Mission intent | Bounded mission goals, progress evaluation, worker/resource summaries, and mission phases. | Unit tests and replay-backed mission runs. |
-| Task execution | Deterministic multi-tick task start, progress, interrupt, abort, resume, and completion state. | Reducer tests, controller harness tests, comparative runs. |
-| Allocation | Pure deterministic allocation over mission status, workers, resources, active work, and capability requirements. | Allocation tests and mission-pack runs. |
+| Mission intent | Bounded mission goals, progress evaluation, worker/resource summaries, mission phases, and mission outcomes. | Unit tests, mission loop tests, and replay-backed mission runs. |
+| Task execution | Deterministic multi-tick task start, progress, interrupt, abort, resume, and completion state. | Reducer tests, controller harness tests, control regression tests, comparative runs. |
+| Allocation | Pure deterministic allocation over mission status, workers, resources, active work, capability requirements, and dependency gates. | Allocation tests, recovery tests, control regression tests, and mission-pack runs. |
 | Local control | Bounded controller decisions to continue, interrupt, start allocated work, wait, or no-op. | Controller tests and controller execution harness tests. |
-| Risk response | Centralized task execution risk gates for task start/progress/resume proxies before reducer mutation. | Risk tests, latency-critical run, multi-risk run. |
+| Risk response | Centralized task execution risk gates and deterministic risk windows for task start/progress/resume proxies before reducer mutation. | Risk tests, latency-critical run, multi-risk run, control regression tests. |
 | Recovery | Explicit resume/replacement semantics for interrupted work. | Recovery tests, sequential recovery and multi-risk runs. |
+| Mission loop | Shared deterministic loop composing phase, risk, allocation, recovery, controller decisions, harness execution, and outcomes. | Mission loop tests and control regression tests. |
 | Evidence | Event logs, replay verification, run capsules, deterministic fingerprints, and evidence bundle output. | Scenario tests, comparative tests, CLI smoke checks. |
 
 ## Authority Chain
@@ -71,6 +73,9 @@ commands:
 - latency-critical evidence bundle output;
 - run catalog and CLI list output;
 - mission-pack comparative runs;
+- mission-loop outcome derivation;
+- focused control regression tests for authority, risk, eligibility, recovery,
+  latency, and outcome invariants;
 - optional BEAM adapter tests that invoke allowlisted CLI commands.
 
 No current run depends on networking, wall-clock timers, async execution,
@@ -105,11 +110,11 @@ The repository does not claim:
 | Risk | Current mitigation | Remaining concern |
 |---|---|---|
 | Scope drift into planning | Controller/replanning outputs are bounded and deterministic. | Future work could accidentally make controller logic an execution authority. |
-| Scenario-local logic duplication | WP41 harness and WP38 risk gates centralize key execution paths. | Some demos still need scripted mission glue around scheduling and deposits. |
-| Capability metadata consistency | Allocation/recovery tests require explicit capabilities and requirements. | Capabilities are not yet first-class persisted world state. |
+| Scenario-local logic duplication | Shared harness, risk gates, and mission loop centralize key execution paths. | Some demos still use scripted mission glue around scheduling and deposits. |
+| Capability metadata consistency | CapabilityContext routes allocation/recovery/controller-facing inputs through shared facts. | Capabilities are not yet first-class persisted world state. |
 | Evidence over-interpretation | Docs call fingerprints equivalence aids, not cryptographic proof. | Review/demo material must keep claims constrained. |
 | Domain narrowness | Mission pack exercises several mission shapes. | All shapes remain mining/grid-world examples. |
-| Regression risk in control paths | CLI smoke checks and deterministic tests cover flagship runs. | More cross-run fingerprint baselines may be useful before wider refactors. |
+| Regression risk in control paths | CLI smoke checks, deterministic tests, and a focused control regression suite cover flagship control boundaries. | Wider refactors should add invariant tests before changing execution paths. |
 
 ## Recommended Next Engineering Priorities
 
@@ -117,9 +122,9 @@ The repository does not claim:
    state rather than allocation input data.
 2. Reduce remaining scenario-local mission glue where it duplicates existing
    harness, recovery, or scheduler paths.
-3. Add focused invariant tests around authority boundaries when new controller
-   decisions are introduced.
-4. Expand deterministic negative tests for unsafe recovery, incompatible
+3. Extend focused invariant tests around authority boundaries when new controller
+   decisions or recovery paths are introduced.
+4. Expand combined-run negative tests for unsafe recovery, incompatible
    replacement, policy rejection, and reducer invalidity in combined runs.
 5. Keep evidence packaging small and derived from existing replay/capsule data;
    avoid adding a parallel reporting platform.

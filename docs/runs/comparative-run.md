@@ -137,7 +137,7 @@ Comparative runs do not add:
 `local_autonomy` means scripted deterministic bounded control, not an
 intelligence layer.
 
-Bounded proposal runs are documented separately in `docs/bounded-proposal.md`.
-Demo report bundles are documented separately in `docs/demo-report.md`.
-The demo presentation narrative is documented in `docs/demo-script.md` and
-`docs/demo-walkthrough.md`.
+Bounded proposal runs are documented separately in `docs/runs/bounded-proposal.md`.
+Demo report bundles are documented separately in `docs/evidence/demo-report.md`.
+The demo presentation narrative is documented in `docs/demos/demo-script.md` and
+`docs/demos/demo-walkthrough.md`.

@@ -101,9 +101,11 @@ Reports currently support the known deterministic scenarios:
 The markdown format is deliberately concise. More detailed event or graph inspection should use
 `export-capsule`, `export-artifact`, and `verify-scenario`.
 
-Operator reports are suitable for V1 candidate review and demos, but they are not persisted by
-default and are not a dashboard or operational control surface.
+Operator reports are suitable for fixed-scenario review and demos, but they are
+not persisted by default and are not a dashboard or operational control surface.
 
-WP20 continuous runs currently expose deterministic CLI summaries and capsule fingerprints. They do
-not yet have a dedicated operator-report command; fixed scenario reports remain the report surface
-for V1 evidence cases.
+Non-fixed runs currently expose deterministic CLI summaries, capsule
+fingerprints, comparative branch summaries, and selected demo reports. They do
+not have a dedicated `operator-report` command; fixed scenario reports remain
+the operator-report surface, while mission-control evidence is surfaced through
+comparative runs, the latency-critical evidence bundle, and regression tests.

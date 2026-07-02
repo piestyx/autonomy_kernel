@@ -340,8 +340,15 @@ The CLI does not:
 
 The CLI is intentionally small. It is a process boundary over existing deterministic Rust APIs, not a general operator console.
 
-## V1 Candidate Notes
+## Milestone Candidate Notes
 
-The CLI examples in this document are current for the V1 candidate. The CLI does not create tags,
-publish releases, persist artifacts, or claim that remote CI has passed. Use `cargo run -q` when
+The CLI examples in this document are current for the known deterministic
+scenario and run catalog. The CLI does not create tags, publish releases,
+persist artifacts, or claim that remote CI has passed. Use `cargo run -q` when
 capturing deterministic stdout for demos.
+
+Mission-aware local control is exposed through existing comparative and
+demo-report command shapes, for example `latency-critical-mission`,
+`multi-risk-mission`, the bounded mission pack runs, and
+`latency-critical-mission-evidence`. These commands remain deterministic
+prototype evidence surfaces, not production control commands.

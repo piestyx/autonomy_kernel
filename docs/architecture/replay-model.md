@@ -2,7 +2,13 @@
 
 Replay is a core safety primitive for Autonomy Kernel, not just a logging feature. The system is planned so that execution can be reconstructed from an initial state and an event sequence.
 
-WP03 replay consumes an initial `WorldState` and an in-memory sequence of event envelopes that may include objective, decision, task, assignment, and worker action events. It does not yet include persistence, scheduling, planning, causal graph export, or distributed runtime support.
+WP03 replay consumes an initial `WorldState` and an in-memory sequence of event
+envelopes that may include objective, decision, task, assignment, and worker
+action events. Later work added replay-compatible scheduler facts, policy facts,
+proposal facts, telemetry/risk facts, failure/recovery facts, causal graph
+exports, capsules, verification reports, demo/operator reports, and mission
+control evidence. Persistence, live planning, and distributed runtime support
+remain out of scope.
 
 WP04 adds a deterministic mining bootstrap scenario that verifies replay of a full objective-to-action event stream. The verification remains in-memory and uses fixed scenario inputs.
 

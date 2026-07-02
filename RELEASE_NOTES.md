@@ -3,7 +3,7 @@
 ## v0.2.0 Candidate
 
 This repository is prepared for a `v0.2.0` tag candidate once the checklist in
-`docs/v0.2-tag-checklist.md` is completed by the human operator. No `v0.2.0`
+`docs/release/v0.2-tag-checklist.md` is completed by the human operator. No `v0.2.0`
 tag is created by these notes.
 
 ### Summary
@@ -74,7 +74,7 @@ claim a remote CI pass.
 ## V1 Candidate Baseline
 
 The V1 candidate remains the deterministic kernel/evidence spine. It is tracked
-through `docs/v1-tag-checklist.md` and represents the lower-level substrate on
+through `docs/release/v1-tag-checklist.md` and represents the lower-level substrate on
 which the `v0.2.0` demo layer is built.
 
 ### V1 Candidate Summary
