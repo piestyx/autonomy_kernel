@@ -1261,6 +1261,8 @@ mod tests {
         assert!(first.contains("bundle_kind: evidence_bundle\n"));
         assert!(first.contains("run_name: latency-critical-mission\n"));
         assert!(first.contains("replay_verified: true\n"));
+        assert!(first.contains("manual_mission_outcome: failed_objective\n"));
+        assert!(first.contains("autonomy_mission_outcome: complete_degraded\n"));
         assert!(first.contains(
             "objective_comparison: manual_failed_objective_autonomy_satisfied_objective\n"
         ));
@@ -1278,6 +1280,8 @@ mod tests {
         assert_eq!(first, second);
         assert!(first.contains("bundle|name|latency-critical-mission-evidence\n"));
         assert!(first.contains("bundle|run_name|latency-critical-mission\n"));
+        assert!(first.contains("bundle|manual_mission_outcome|failed_objective\n"));
+        assert!(first.contains("bundle|autonomy_mission_outcome|complete_degraded\n"));
         assert!(first.contains("manual|stop_reason|risk_blocked\n"));
         assert!(first.contains("autonomy|stop_reason|objective_satisfied\n"));
         assert!(first.contains("mitigation|objective_satisfied_after_mitigation|true\n"));

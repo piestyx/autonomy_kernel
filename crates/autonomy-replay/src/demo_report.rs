@@ -102,6 +102,8 @@ pub struct LatencyMissionEvidenceBundle {
     pub max_steps: u32,
     pub latency_ticks: u64,
     pub replay_verified: bool,
+    pub manual_mission_outcome: String,
+    pub autonomy_mission_outcome: String,
     pub objective_comparison: String,
     pub safety_comparison: String,
     pub interrupted_unsafe_work: bool,
@@ -402,6 +404,12 @@ fn build_latency_critical_mission_evidence_from_result(
             max_steps: comparative.max_steps,
             latency_ticks: comparative.latency_ticks,
             replay_verified,
+            manual_mission_outcome: mission_outcome_label(&comparative.manual, false).to_string(),
+            autonomy_mission_outcome: mission_outcome_label(
+                &comparative.autonomy,
+                interrupted_unsafe_work || reassigned_safe_work,
+            )
+            .to_string(),
             objective_comparison: "manual_failed_objective_autonomy_satisfied_objective".to_string(),
             safety_comparison:
                 "manual_missed_mitigation_window_autonomy_interrupted_and_reassigned".to_string(),
@@ -510,6 +518,12 @@ fn export_evidence_bundle_markdown(report: &DemoReport) -> String {
     output.push('\n');
     output.push_str("replay_verified: ");
     output.push_str(bool_label(evidence.replay_verified));
+    output.push('\n');
+    output.push_str("manual_mission_outcome: ");
+    output.push_str(&evidence.manual_mission_outcome);
+    output.push('\n');
+    output.push_str("autonomy_mission_outcome: ");
+    output.push_str(&evidence.autonomy_mission_outcome);
     output.push_str("\n\n");
     output.push_str("## Branch Summary\n\n");
     output.push_str(
@@ -574,6 +588,12 @@ fn export_evidence_bundle_lines(report: &DemoReport) -> String {
     output.push_str("bundle|replay_verified|");
     output.push_str(bool_label(evidence.replay_verified));
     output.push('\n');
+    output.push_str("bundle|manual_mission_outcome|");
+    output.push_str(&evidence.manual_mission_outcome);
+    output.push('\n');
+    output.push_str("bundle|autonomy_mission_outcome|");
+    output.push_str(&evidence.autonomy_mission_outcome);
+    output.push('\n');
     push_branch_lines(&mut output, "manual", &report.comparative.manual);
     push_branch_lines(&mut output, "autonomy", &report.comparative.autonomy);
     output.push_str("comparison|objective|");
@@ -636,6 +656,24 @@ fn branch_reassigned_safe_work(comparative: &ComparativeRunResult) -> bool {
     }
 
     false
+}
+
+fn mission_outcome_label(branch: &crate::ComparativeBranchResult, degraded: bool) -> &'static str {
+    if branch.objective_satisfied && (degraded || branch.risk_blocks > 0) {
+        "complete_degraded"
+    } else if branch.objective_satisfied {
+        "complete"
+    } else if branch.risk_blocks > 0 {
+        "failed_objective"
+    } else {
+        match branch.stop_reason {
+            crate::ComparativeBranchStopReason::MaxStepsReached => "timed_out",
+            crate::ComparativeBranchStopReason::VerificationFailed => "failed_objective",
+            crate::ComparativeBranchStopReason::RiskBlocked => "failed_objective",
+            crate::ComparativeBranchStopReason::ObjectiveSatisfied => "complete",
+            crate::ComparativeBranchStopReason::LocalAutonomyAvoidedRisk => "complete_degraded",
+        }
+    }
 }
 
 fn bool_label(value: bool) -> &'static str {
@@ -801,6 +839,8 @@ mod tests {
         assert_eq!(evidence.max_steps, 10);
         assert_eq!(evidence.latency_ticks, 3);
         assert!(evidence.replay_verified);
+        assert_eq!(evidence.manual_mission_outcome, "failed_objective");
+        assert_eq!(evidence.autonomy_mission_outcome, "complete_degraded");
     }
 
     #[test]
@@ -850,7 +890,11 @@ mod tests {
         assert!(first_markdown.contains(
             "objective_comparison: manual_failed_objective_autonomy_satisfied_objective\n"
         ));
+        assert!(first_markdown.contains("manual_mission_outcome: failed_objective\n"));
+        assert!(first_markdown.contains("autonomy_mission_outcome: complete_degraded\n"));
         assert!(first_lines.contains("bundle|name|latency-critical-mission-evidence\n"));
+        assert!(first_lines.contains("bundle|manual_mission_outcome|failed_objective\n"));
+        assert!(first_lines.contains("bundle|autonomy_mission_outcome|complete_degraded\n"));
         assert!(first_lines.contains("mitigation|reassigned_safe_work|true\n"));
     }
 
