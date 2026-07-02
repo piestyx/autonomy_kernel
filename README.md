@@ -159,6 +159,8 @@ and `docs/demo-commands.md` gives a conservative presentation path for the
 latency/risk demo.
 The control milestone review in `docs/control-readiness-review.md` summarizes
 current control capability, evidence, limitations, and next engineering risks.
+The `docs/v0.3-tag-checklist.md` file records the mission-aware deterministic
+local control prototype checklist for a human-managed `v0.3.0` tag candidate.
 
 ## Evidence Artifacts
 
