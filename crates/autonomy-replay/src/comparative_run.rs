@@ -8,16 +8,18 @@ use autonomy_core::{
 use autonomy_sim::{
     allocate_resources_with_context, build_mining_bootstrap_world, control_decision_to_action,
     evaluate_mission_goal, evaluate_task_recovery_with_context, objective_satisfied,
-    replan_for_risk_shift_with_context, schedule_next_action, task_recovery_decision_to_action,
-    ActionPolicy, AllocationCandidateTask, AllocationResult, AllocationTaskPriority,
-    AllocationWorker, AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
+    replan_for_risk_shift_with_context, schedule_next_action, select_plan_templates,
+    selected_template_candidates, task_recovery_decision_to_action, ActionPolicy,
+    AllocationCandidateTask, AllocationResult, AllocationTaskPriority, AllocationWorker,
+    AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
     ControllerRiskState, Decision, DecisionKind, DependencyContext, MissionContinuationCondition,
     MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionGoalStatus, MissionRiskLevel,
-    MissionSafetyPriority, Objective, ObjectiveKind, ResourceKind, ResourceNode,
-    RiskReplanningInput, ScheduleOutcome, Task, TaskDuration, TaskExecutionStatus, TaskKind,
-    TaskRecoveryMode, TaskRecoveryRiskState, Worker, WorkerAction, WorkerCapability, WorkerRole,
-    WorkerStatus, WorldState, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
-    MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
+    MissionSafetyPriority, Objective, ObjectiveKind, PlanTemplate, PlanTemplateId,
+    PlanTemplateKind, ResourceKind, ResourceNode, RiskReplanningInput, ScheduleOutcome, Task,
+    TaskDuration, TaskExecutionStatus, TaskKind, TaskRecoveryMode, TaskRecoveryRiskState, Worker,
+    WorkerAction, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+    MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID,
+    MINING_BOOTSTRAP_WORKER_ID,
 };
 
 use crate::{
@@ -950,6 +952,7 @@ fn execute_phase_transition_mission_loop(
     let telemetry_updates = phase_transition_loop_telemetry_updates();
     let task_risk_projections =
         mission_pack_task_risk_projections(MissionPackKind::PhaseTransition);
+    let plan_templates = phase_transition_plan_templates();
 
     execute_mission_loop(
         MissionExecutionLoopInput {
@@ -963,7 +966,9 @@ fn execute_phase_transition_mission_loop(
             build_workers: |state, _telemetry| {
                 mission_pack_workers(state, MissionPackKind::PhaseTransition)
             },
-            build_candidates: |state, _telemetry| phase_transition_loop_candidates(state),
+            build_candidates: move |state, telemetry| {
+                phase_transition_template_candidates(state, goal, telemetry, &plan_templates)
+            },
             evaluate_recovery: |state,
                                 mission,
                                 allocation,
@@ -997,16 +1002,33 @@ fn execute_phase_transition_mission_loop(
     )
 }
 
-fn phase_transition_loop_candidates(state: &WorldState) -> Vec<AllocationCandidateTask> {
+fn phase_transition_template_candidates(
+    state: &WorldState,
+    goal: &MissionGoal,
+    telemetry: &TelemetryState,
+    templates: &[PlanTemplate],
+) -> Vec<AllocationCandidateTask> {
     if state.task_executions.contains_key(&PHASE_ASSIGNMENT_ONE_ID) {
         Vec::new()
     } else {
-        vec![mission_pack_mine_candidate(
+        let mission = mission_pack_mission(state, goal, telemetry);
+        let workers = mission_pack_workers(state, MissionPackKind::PhaseTransition);
+        let selection = select_plan_templates(state, &mission, &workers, templates);
+        selected_template_candidates(&selection)
+    }
+}
+
+fn phase_transition_plan_templates() -> Vec<PlanTemplate> {
+    vec![PlanTemplate {
+        id: PlanTemplateId::new(751),
+        kind: PlanTemplateKind::MineThenTransport,
+        priority: 0,
+        candidates: vec![mission_pack_mine_candidate(
             PHASE_ASSIGNMENT_ONE_ID,
             mission_pack_mine_task(MissionPackKind::PhaseTransition),
             AllocationTaskPriority::Primary,
-        )]
-    }
+        )],
+    }]
 }
 
 fn phase_transition_loop_telemetry_updates() -> Vec<TelemetryUpdate> {
@@ -3427,15 +3449,16 @@ fn autonomy_actions() -> Vec<WorkerAction> {
 #[cfg(test)]
 mod tests {
     use super::{
-        mission_pack_phase_sequence, run_capability_reassignment_mission, run_comparative,
-        run_latency_critical_mission, run_manual_vs_autonomy_risk, run_multi_risk_mission,
-        run_phase_transition_mission, run_sequential_recovery_mission,
-        supported_comparative_run_names, ComparativeBranchStopReason, ComparativeOutcome,
-        ComparativeRunConfig, ComparativeRunError, CAPABILITY_ASSIGNMENT_TWO_ID,
-        LATENCY_CRITICAL_ASSIGNMENT_ONE_ID, LATENCY_CRITICAL_ASSIGNMENT_TWO_ID,
-        MISSION_PACK_WORKER_THREE_ID, MISSION_PACK_WORKER_TWO_ID, MULTI_RISK_ASSIGNMENT_ONE_ID,
-        MULTI_RISK_ASSIGNMENT_THREE_ID, MULTI_RISK_ASSIGNMENT_TWO_ID, PHASE_ASSIGNMENT_ONE_ID,
-        SEQUENTIAL_ASSIGNMENT_ONE_ID,
+        mission_pack_mine_candidate, mission_pack_mine_task, mission_pack_phase_sequence,
+        phase_transition_plan_templates, phase_transition_template_candidates,
+        run_capability_reassignment_mission, run_comparative, run_latency_critical_mission,
+        run_manual_vs_autonomy_risk, run_multi_risk_mission, run_phase_transition_mission,
+        run_sequential_recovery_mission, supported_comparative_run_names,
+        ComparativeBranchStopReason, ComparativeOutcome, ComparativeRunConfig, ComparativeRunError,
+        CAPABILITY_ASSIGNMENT_TWO_ID, LATENCY_CRITICAL_ASSIGNMENT_ONE_ID,
+        LATENCY_CRITICAL_ASSIGNMENT_TWO_ID, MISSION_PACK_WORKER_THREE_ID,
+        MISSION_PACK_WORKER_TWO_ID, MULTI_RISK_ASSIGNMENT_ONE_ID, MULTI_RISK_ASSIGNMENT_THREE_ID,
+        MULTI_RISK_ASSIGNMENT_TWO_ID, PHASE_ASSIGNMENT_ONE_ID, SEQUENTIAL_ASSIGNMENT_ONE_ID,
     };
     use crate::{
         event_log::EventKind,
@@ -3443,8 +3466,12 @@ mod tests {
         telemetry::{TelemetryUpdate, TerrainStability},
         validate_scenario_against_manifest,
     };
-    use autonomy_core::{Quantity, StorageId};
-    use autonomy_sim::{MissionPhase, ResourceKind, TaskExecutionStatus, WorkerAction};
+    use autonomy_core::{AssignmentId, Quantity, StorageId};
+    use autonomy_sim::{
+        AllocationTaskPriority, CapabilityRequirement, DependencyId, DependencyRequirementStatus,
+        MissionPhase, PlanTemplate, PlanTemplateId, PlanTemplateKind, ResourceKind, TaskDependency,
+        TaskExecutionStatus, WorkerAction, WorkerCapability,
+    };
 
     #[test]
     fn comparative_registry_contains_manual_vs_autonomy_risk() {
@@ -4009,6 +4036,59 @@ mod tests {
                 ..
             }
         )));
+        let start_risk = result
+            .autonomy
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::RiskAssessed {
+                        action: WorkerAction::StartTask {
+                            assignment_id: PHASE_ASSIGNMENT_ONE_ID,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            })
+            .expect("template-fed start should be risk assessed");
+        let start_policy = result
+            .autonomy
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::PolicyAccepted {
+                        action: WorkerAction::StartTask {
+                            assignment_id: PHASE_ASSIGNMENT_ONE_ID,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            })
+            .expect("template-fed start should pass policy gate");
+        let start_applied = result
+            .autonomy
+            .events
+            .iter()
+            .position(|event| {
+                matches!(
+                    event.kind,
+                    EventKind::ActionApplied {
+                        action: WorkerAction::StartTask {
+                            assignment_id: PHASE_ASSIGNMENT_ONE_ID,
+                            ..
+                        },
+                        ..
+                    }
+                )
+            })
+            .expect("template-fed start should apply through reducer event path");
+        assert!(start_risk < start_policy);
+        assert!(start_policy < start_applied);
         assert!(result.autonomy.events.iter().any(|event| matches!(
             event.kind,
             EventKind::ActionApplied {
@@ -4030,5 +4110,77 @@ mod tests {
             }
         )));
         assert!(result.autonomy.objective_satisfied);
+    }
+
+    #[test]
+    fn phase_transition_loop_candidates_are_template_generated_only() {
+        let state = super::mission_pack_world();
+        let goal = super::mission_pack_goal(super::MissionPackKind::PhaseTransition);
+        let telemetry = super::TelemetryState::default();
+        let before = state.clone();
+
+        let candidates = phase_transition_template_candidates(
+            &state,
+            &goal,
+            &telemetry,
+            &phase_transition_plan_templates(),
+        );
+
+        assert_eq!(state, before);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].assignment_id, PHASE_ASSIGNMENT_ONE_ID);
+        assert!(state.task_executions.is_empty());
+    }
+
+    #[test]
+    fn template_ineligible_candidate_cannot_bypass_capability_or_dependency_gates() {
+        let state = super::mission_pack_world();
+        let goal = super::mission_pack_goal(super::MissionPackKind::PhaseTransition);
+        let telemetry = super::TelemetryState::default();
+
+        let mut incompatible_candidate = mission_pack_mine_candidate(
+            PHASE_ASSIGNMENT_ONE_ID,
+            mission_pack_mine_task(super::MissionPackKind::PhaseTransition),
+            AllocationTaskPriority::Primary,
+        );
+        incompatible_candidate.requirements =
+            vec![CapabilityRequirement::new(WorkerCapability::Transport)];
+        let incompatible_template = PlanTemplate {
+            id: PlanTemplateId::new(900),
+            kind: PlanTemplateKind::GenericOrderedWork,
+            priority: 0,
+            candidates: vec![incompatible_candidate],
+        };
+        assert!(phase_transition_template_candidates(
+            &state,
+            &goal,
+            &telemetry,
+            &[incompatible_template],
+        )
+        .is_empty());
+
+        let mut dependency_blocked_candidate = mission_pack_mine_candidate(
+            PHASE_ASSIGNMENT_ONE_ID,
+            mission_pack_mine_task(super::MissionPackKind::PhaseTransition),
+            AllocationTaskPriority::Primary,
+        );
+        dependency_blocked_candidate.dependencies = vec![TaskDependency {
+            id: DependencyId::new(1),
+            prerequisite_assignment_id: AssignmentId::new(999),
+            required_status: DependencyRequirementStatus::Completed,
+        }];
+        let dependency_blocked_template = PlanTemplate {
+            id: PlanTemplateId::new(901),
+            kind: PlanTemplateKind::GenericOrderedWork,
+            priority: 0,
+            candidates: vec![dependency_blocked_candidate],
+        };
+        assert!(phase_transition_template_candidates(
+            &state,
+            &goal,
+            &telemetry,
+            &[dependency_blocked_template],
+        )
+        .is_empty());
     }
 }
