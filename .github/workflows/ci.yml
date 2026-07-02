@@ -24,11 +24,20 @@ jobs:
       - name: Run Rust tests
         run: cargo test
 
+      - name: Run control invariant regression smoke
+        run: cargo test -p autonomy-replay --test control_regression
+
       - name: Run Rust clippy
         run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Check diff whitespace
         run: git diff --check
+
+      - name: Run flagship control mission smokes
+        run: |
+          cargo run -q -p autonomy-cli -- run-comparative latency-critical-mission 10 3
+          cargo run -q -p autonomy-cli -- run-comparative multi-risk-mission 14 3
+          cargo run -q -p autonomy-cli -- run-comparative terminal-blocked-mission 10 3
 
       - name: Run CLI smoke checks
         run: |
