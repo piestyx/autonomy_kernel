@@ -19,6 +19,7 @@ pub mod replanning;
 pub mod scenario;
 pub mod scheduler;
 pub mod task;
+pub mod worker_adapter;
 pub mod world;
 
 pub use action::WorkerAction;
@@ -94,5 +95,10 @@ pub use scenario::{
 pub use scheduler::{schedule_next_action, ScheduleBlockReason, ScheduleOutcome};
 pub use task::{
     Decision, DecisionKind, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
+};
+pub use worker_adapter::{
+    validate_worker_adapter_request, WorkerAdapterAction, WorkerAdapterActionKind,
+    WorkerAdapterActionRequest, WorkerAdapterActionResult, WorkerAdapterActionStatus,
+    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
 };
 pub use world::WorldState;

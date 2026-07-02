@@ -5,9 +5,9 @@ use autonomy_core::{
     Tick, WorkerId,
 };
 use autonomy_replay::{
-    gate_task_execution_risk, record_action_with_policy, CommandSource, ControllerExecutionInput,
-    ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog, ExecutionError,
-    OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
+    gate_task_execution_risk, record_action_with_policy, replay_events, CommandSource,
+    ControllerExecutionInput, ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog,
+    ExecutionError, OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
 };
 use autonomy_sim::{
     allocate_resources, apply_action, evaluate_local_autonomy_with_context, evaluate_mission_goal,
@@ -21,7 +21,9 @@ use autonomy_sim::{
     MissionRiskLevel, MissionSafetyPriority, ResourceKind, ResourceNode, ResumeEligibility,
     Storage, Task, TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType,
     TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction,
-    WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+    WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
+    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerCapability, WorkerRole,
+    WorkerStatus, WorldState,
 };
 
 const OBJECTIVE_ID: ObjectiveId = ObjectiveId(9100);
@@ -377,6 +379,44 @@ fn controller_harness_mutates_only_via_reducer_event_path() {
         .events()
         .iter()
         .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+}
+
+#[test]
+fn worker_adapter_contract_cannot_bypass_kernel_event_path() {
+    let state = world();
+    let declaration = WorkerAdapterDeclaration::new(
+        WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID),
+        vec![WorkerCapability::Mine],
+        vec![WorkerAdapterActionKind::Move],
+    );
+    let request = WorkerAdapterActionRequest {
+        adapter: WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID),
+        action: WorkerAdapterAction::Move {
+            to: Position::new(1, 0),
+        },
+    };
+    let mut log = EventLog::new();
+
+    let action = autonomy_sim::validate_worker_adapter_request(&declaration, &request)
+        .expect("supported adapter request should validate");
+    let gate = gate_task_execution_risk(&TelemetryState::default(), &action, None);
+
+    assert!(matches!(gate, TaskExecutionRiskGate::Allowed { .. }));
+    assert_eq!(state, world());
+
+    let final_state =
+        record_action_with_policy(&state, &mut log, action, None, &permissive_policy())
+            .expect("kernel path should apply valid adapter-derived action");
+
+    assert_ne!(final_state, state);
+    assert!(log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+    assert_eq!(
+        replay_events(&state, log.events()).expect("adapter-derived event stream should replay"),
+        final_state
+    );
 }
 
 #[test]
