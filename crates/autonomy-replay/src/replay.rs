@@ -128,6 +128,10 @@ pub fn replay_events(
             | EventKind::BoundedProposalAccepted { .. }
             | EventKind::BoundedProposalRejected { .. }
             | EventKind::BoundedProposalApplied { .. }
+            | EventKind::AdapterDeclarationObserved { .. }
+            | EventKind::AdapterActionRequestObserved { .. }
+            | EventKind::AdapterActionResultObserved { .. }
+            | EventKind::AdapterRejectionObserved { .. }
             | EventKind::ProposalReceived { .. }
             | EventKind::ProposalParsed { .. }
             | EventKind::ProposalAccepted { .. }

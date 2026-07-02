@@ -2,7 +2,10 @@ use autonomy_core::{fingerprint_lines, EventId, Fingerprint, Quantity, SimError,
 use autonomy_sim::{
     DecisionKind, FailureReason, ObjectiveKind, ParsedProposal, PolicyError, ProposalError,
     ProposalRejection, ProposalValidationError, ProposedObjective, RecoveryKind, ResourceKind,
-    ScheduleBlockReason, ScheduleOutcome, TaskKind, WorkerAction, WorkerStatus, WorldState,
+    ScheduleBlockReason, ScheduleOutcome, TaskKind, WorkerAction, WorkerAdapterAction,
+    WorkerAdapterActionKind, WorkerAdapterActionRequest, WorkerAdapterActionResult,
+    WorkerAdapterActionStatus, WorkerAdapterDeclaration, WorkerAdapterRef,
+    WorkerAdapterRejectionReason, WorkerCapability, WorkerStatus, WorldState,
 };
 
 use crate::{
@@ -422,6 +425,24 @@ fn push_event_kind_lines(output: &mut String, kind: &EventKind) {
             output.push_str("BoundedProposalApplied|proposal=");
             output.push_str(&bounded_proposal_label(proposal));
         }
+        EventKind::AdapterDeclarationObserved { declaration } => {
+            output.push_str("AdapterDeclarationObserved|");
+            output.push_str(&adapter_declaration_label(declaration));
+        }
+        EventKind::AdapterActionRequestObserved { request } => {
+            output.push_str("AdapterActionRequestObserved|");
+            output.push_str(&adapter_action_request_label(request));
+        }
+        EventKind::AdapterActionResultObserved { result } => {
+            output.push_str("AdapterActionResultObserved|");
+            output.push_str(&adapter_action_result_label(result));
+        }
+        EventKind::AdapterRejectionObserved { adapter, reason } => {
+            output.push_str("AdapterRejectionObserved|");
+            output.push_str(&adapter_ref_label(adapter));
+            output.push_str("|reason=");
+            output.push_str(&adapter_rejection_label(reason));
+        }
         EventKind::ProposalReceived { text } => {
             output.push_str("ProposalReceived|text_fp=");
             output.push_str(&fingerprint_lines(text).to_string());
@@ -594,6 +615,147 @@ fn parsed_proposal_label(proposal: &ParsedProposal) -> String {
         proposal.storage_id.value(),
         proposal.mine_quantity.value()
     )
+}
+
+fn adapter_declaration_label(declaration: &WorkerAdapterDeclaration) -> String {
+    let capabilities = declaration
+        .capabilities()
+        .iter()
+        .map(|capability| worker_capability_label(*capability))
+        .collect::<Vec<_>>()
+        .join(",");
+    let actions = declaration
+        .supported_actions()
+        .iter()
+        .map(|kind| adapter_action_kind_label(*kind))
+        .collect::<Vec<_>>()
+        .join(",");
+
+    format!(
+        "{}|capabilities={capabilities}|supported_actions={actions}",
+        adapter_ref_label(&declaration.adapter)
+    )
+}
+
+fn adapter_action_request_label(request: &WorkerAdapterActionRequest) -> String {
+    format!(
+        "{}|action={}",
+        adapter_ref_label(&request.adapter),
+        adapter_action_label(&request.action)
+    )
+}
+
+fn adapter_action_result_label(result: &WorkerAdapterActionResult) -> String {
+    format!(
+        "{}|action_kind={}|status={}",
+        adapter_ref_label(&result.adapter),
+        adapter_action_kind_label(result.action_kind),
+        adapter_action_status_label(result.status)
+    )
+}
+
+fn adapter_action_status_label(status: WorkerAdapterActionStatus) -> String {
+    match status {
+        WorkerAdapterActionStatus::Accepted => "accepted".to_string(),
+        WorkerAdapterActionStatus::Completed => "completed".to_string(),
+        WorkerAdapterActionStatus::Rejected(reason) => {
+            format!("rejected:{}", adapter_rejection_label(&reason))
+        }
+    }
+}
+
+fn adapter_rejection_label(reason: &WorkerAdapterRejectionReason) -> String {
+    match reason {
+        WorkerAdapterRejectionReason::AdapterMismatch { expected, actual } => format!(
+            "adapter_mismatch|expected={}|actual={}",
+            adapter_ref_label(expected),
+            adapter_ref_label(actual)
+        ),
+        WorkerAdapterRejectionReason::UnsupportedActionKind { kind } => {
+            format!(
+                "unsupported_action_kind|kind={}",
+                adapter_action_kind_label(*kind)
+            )
+        }
+    }
+}
+
+fn adapter_ref_label(adapter: &WorkerAdapterRef) -> String {
+    format!(
+        "adapter={}|worker={}",
+        adapter.adapter_id.value(),
+        adapter.worker_id.value()
+    )
+}
+
+fn adapter_action_label(action: &WorkerAdapterAction) -> String {
+    match action {
+        WorkerAdapterAction::Move { to } => format!("Move|to={},{}", to.x, to.y),
+        WorkerAdapterAction::Mine { node_id, quantity } => {
+            format!(
+                "Mine|node={}|quantity={}",
+                node_id.value(),
+                quantity.value()
+            )
+        }
+        WorkerAdapterAction::Deposit { storage_id } => {
+            format!("Deposit|storage={}", storage_id.value())
+        }
+        WorkerAdapterAction::Recharge { amount } => {
+            format!("Recharge|amount={}", amount.value())
+        }
+        WorkerAdapterAction::Wait => "Wait".to_string(),
+        WorkerAdapterAction::DisableWorker => "DisableWorker".to_string(),
+        WorkerAdapterAction::RepairWorker => "RepairWorker".to_string(),
+        WorkerAdapterAction::StartTask {
+            task_id,
+            assignment_id,
+            required_duration,
+        } => format!(
+            "StartTask|task={}|assignment={}|required_duration={}",
+            task_id.value(),
+            assignment_id.value(),
+            required_duration.value()
+        ),
+        WorkerAdapterAction::ProgressTask { assignment_id } => {
+            format!("ProgressTask|assignment={}", assignment_id.value())
+        }
+        WorkerAdapterAction::ResumeTask { assignment_id } => {
+            format!("ResumeTask|assignment={}", assignment_id.value())
+        }
+        WorkerAdapterAction::InterruptTask { assignment_id } => {
+            format!("InterruptTask|assignment={}", assignment_id.value())
+        }
+        WorkerAdapterAction::AbortTask { assignment_id } => {
+            format!("AbortTask|assignment={}", assignment_id.value())
+        }
+    }
+}
+
+fn adapter_action_kind_label(kind: WorkerAdapterActionKind) -> &'static str {
+    match kind {
+        WorkerAdapterActionKind::Move => "move",
+        WorkerAdapterActionKind::Mine => "mine",
+        WorkerAdapterActionKind::Deposit => "deposit",
+        WorkerAdapterActionKind::Recharge => "recharge",
+        WorkerAdapterActionKind::Wait => "wait",
+        WorkerAdapterActionKind::DisableWorker => "disable_worker",
+        WorkerAdapterActionKind::RepairWorker => "repair_worker",
+        WorkerAdapterActionKind::StartTask => "start_task",
+        WorkerAdapterActionKind::ProgressTask => "progress_task",
+        WorkerAdapterActionKind::ResumeTask => "resume_task",
+        WorkerAdapterActionKind::InterruptTask => "interrupt_task",
+        WorkerAdapterActionKind::AbortTask => "abort_task",
+    }
+}
+
+fn worker_capability_label(capability: WorkerCapability) -> &'static str {
+    match capability {
+        WorkerCapability::Mine => "mine",
+        WorkerCapability::Transport => "transport",
+        WorkerCapability::Repair => "repair",
+        WorkerCapability::Inspect => "inspect",
+    }
 }
 
 fn delayed_command_label(command: &DelayedCommand) -> String {

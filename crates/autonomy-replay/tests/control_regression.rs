@@ -5,9 +5,10 @@ use autonomy_core::{
     Tick, WorkerId,
 };
 use autonomy_replay::{
-    gate_task_execution_risk, record_action_with_policy, replay_events, CommandSource,
-    ControllerExecutionInput, ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog,
-    ExecutionError, OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
+    gate_task_execution_risk, record_action_with_policy, record_adapter_action_result_observed,
+    record_adapter_rejection_observed, replay_events, CommandSource, ControllerExecutionInput,
+    ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog, ExecutionError,
+    OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
 };
 use autonomy_sim::{
     allocate_resources, apply_action, evaluate_local_autonomy_with_context, evaluate_mission_goal,
@@ -22,7 +23,8 @@ use autonomy_sim::{
     Storage, Task, TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType,
     TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction,
     WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
-    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerCapability, WorkerRole,
+    WorkerAdapterActionResult, WorkerAdapterActionStatus, WorkerAdapterDeclaration,
+    WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason, WorkerCapability, WorkerRole,
     WorkerStatus, WorldState,
 };
 
@@ -417,6 +419,45 @@ fn worker_adapter_contract_cannot_bypass_kernel_event_path() {
         replay_events(&state, log.events()).expect("adapter-derived event stream should replay"),
         final_state
     );
+}
+
+#[test]
+fn worker_adapter_evidence_events_are_inert_until_kernel_execution_path() {
+    let state = world();
+    let adapter = WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID);
+    let mut log = EventLog::new();
+
+    record_adapter_action_result_observed(
+        &mut log,
+        state.tick,
+        WorkerAdapterActionResult {
+            adapter,
+            action_kind: WorkerAdapterActionKind::Move,
+            status: WorkerAdapterActionStatus::Completed,
+        },
+    );
+    record_adapter_rejection_observed(
+        &mut log,
+        state.tick,
+        adapter,
+        WorkerAdapterRejectionReason::UnsupportedActionKind {
+            kind: WorkerAdapterActionKind::Deposit,
+        },
+    );
+
+    assert_eq!(state, world());
+    assert_eq!(
+        replay_events(&state, log.events()).expect("adapter evidence replay should be inert"),
+        state
+    );
+    assert!(!log.events().iter().any(|event| matches!(
+        event.kind,
+        EventKind::ActionRequested { .. }
+            | EventKind::ActionApplied { .. }
+            | EventKind::PolicyRejected { .. }
+            | EventKind::RiskBlockedAction { .. }
+            | EventKind::ActionRejected { .. }
+    )));
 }
 
 #[test]

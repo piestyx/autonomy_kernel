@@ -136,6 +136,10 @@ pub fn build_causal_graph(events: &[EventEnvelope], replay_verified: bool) -> Ca
             EventKind::BoundedProposalApplied { proposal } => {
                 builder.add_bounded_proposal_applied(event, proposal)
             }
+            EventKind::AdapterDeclarationObserved { .. }
+            | EventKind::AdapterActionRequestObserved { .. }
+            | EventKind::AdapterActionResultObserved { .. }
+            | EventKind::AdapterRejectionObserved { .. } => {}
             EventKind::ObjectiveAccepted { objective } => builder.add_objective(event, objective),
             EventKind::DecisionEmitted { decision } => builder.add_decision(event, decision),
             EventKind::TaskCreated { task } => builder.add_task(event, task),

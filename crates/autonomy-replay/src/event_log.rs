@@ -12,7 +12,8 @@ use autonomy_sim::{
     apply_action, parse_proposal_text, schedule_next_action, validate_action_policy,
     validate_proposal_against_world, ActionContext, ActionPolicy, Assignment, Decision,
     FailureReason, Objective, ParsedProposal, PolicyError, ProposalRejection, RecoveryKind,
-    ScheduleOutcome, Task, WorkerAction, WorldState,
+    ScheduleOutcome, Task, WorkerAction, WorkerAdapterActionRequest, WorkerAdapterActionResult,
+    WorkerAdapterDeclaration, WorkerAdapterRef, WorkerAdapterRejectionReason, WorldState,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,19 @@ pub enum EventKind {
     },
     BoundedProposalApplied {
         proposal: BoundedProposal,
+    },
+    AdapterDeclarationObserved {
+        declaration: WorkerAdapterDeclaration,
+    },
+    AdapterActionRequestObserved {
+        request: WorkerAdapterActionRequest,
+    },
+    AdapterActionResultObserved {
+        result: WorkerAdapterActionResult,
+    },
+    AdapterRejectionObserved {
+        adapter: WorkerAdapterRef,
+        reason: WorkerAdapterRejectionReason,
     },
     ProposalReceived {
         text: String,
@@ -134,6 +148,10 @@ impl EventKind {
             | Self::BoundedProposalAccepted { .. }
             | Self::BoundedProposalRejected { .. }
             | Self::BoundedProposalApplied { .. }
+            | Self::AdapterDeclarationObserved { .. }
+            | Self::AdapterActionRequestObserved { .. }
+            | Self::AdapterActionResultObserved { .. }
+            | Self::AdapterRejectionObserved { .. }
             | Self::ObjectiveAccepted { .. }
             | Self::ProposalReceived { .. }
             | Self::ProposalParsed { .. }
@@ -453,6 +471,42 @@ pub fn record_bounded_proposal_applied(
     log.append(tick, EventKind::BoundedProposalApplied { proposal })
 }
 
+pub fn record_adapter_declaration_observed(
+    log: &mut EventLog,
+    tick: Tick,
+    declaration: WorkerAdapterDeclaration,
+) -> EventEnvelope {
+    log.append(tick, EventKind::AdapterDeclarationObserved { declaration })
+}
+
+pub fn record_adapter_action_request_observed(
+    log: &mut EventLog,
+    tick: Tick,
+    request: WorkerAdapterActionRequest,
+) -> EventEnvelope {
+    log.append(tick, EventKind::AdapterActionRequestObserved { request })
+}
+
+pub fn record_adapter_action_result_observed(
+    log: &mut EventLog,
+    tick: Tick,
+    result: WorkerAdapterActionResult,
+) -> EventEnvelope {
+    log.append(tick, EventKind::AdapterActionResultObserved { result })
+}
+
+pub fn record_adapter_rejection_observed(
+    log: &mut EventLog,
+    tick: Tick,
+    adapter: WorkerAdapterRef,
+    reason: WorkerAdapterRejectionReason,
+) -> EventEnvelope {
+    log.append(
+        tick,
+        EventKind::AdapterRejectionObserved { adapter, reason },
+    )
+}
+
 pub fn record_proposal_parsed(
     log: &mut EventLog,
     tick: Tick,
@@ -573,15 +627,19 @@ mod tests {
     use autonomy_sim::{
         build_mining_bootstrap_world, mining_bootstrap_assignment, mining_bootstrap_task,
         ActionPolicy, PolicyError, ProposalError, ProposalRejection, ProposalValidationError,
-        ScheduleOutcome, WorkerAction, MINING_BOOTSTRAP_ASSIGNMENT_ID,
-        MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON, MINING_BOOTSTRAP_NODE_ID,
-        MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
+        ScheduleOutcome, WorkerAction, WorkerAdapterAction, WorkerAdapterActionKind,
+        WorkerAdapterActionRequest, WorkerAdapterActionResult, WorkerAdapterActionStatus,
+        WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
+        WorkerCapability, MINING_BOOTSTRAP_ASSIGNMENT_ID, MINING_BOOTSTRAP_EXPECTED_STORAGE_IRON,
+        MINING_BOOTSTRAP_NODE_ID, MINING_BOOTSTRAP_STORAGE_ID, MINING_BOOTSTRAP_WORKER_ID,
     };
 
     use crate::{
         event_log::{
-            parse_validate_and_record_proposal, record_action_with_policy, record_scheduled_step,
-            EventKind, EventLog, ExecutionError, ScheduledExecutionError,
+            parse_validate_and_record_proposal, record_action_with_policy,
+            record_adapter_action_request_observed, record_adapter_action_result_observed,
+            record_adapter_declaration_observed, record_adapter_rejection_observed,
+            record_scheduled_step, EventKind, EventLog, ExecutionError, ScheduledExecutionError,
         },
         replay::replay_events,
     };
@@ -628,6 +686,73 @@ mod tests {
             .events()
             .iter()
             .any(|event| matches!(event.kind, EventKind::ActionRequested { .. })));
+    }
+
+    #[test]
+    fn adapter_evidence_events_are_deterministic_and_replay_safe() {
+        let state = build_mining_bootstrap_world();
+        let before = state.clone();
+        let adapter = WorkerAdapterRef::new(WorkerAdapterId::new(1), MINING_BOOTSTRAP_WORKER_ID);
+        let declaration = WorkerAdapterDeclaration::new(
+            adapter,
+            vec![WorkerCapability::Mine],
+            vec![WorkerAdapterActionKind::Mine, WorkerAdapterActionKind::Move],
+        );
+        let request = WorkerAdapterActionRequest {
+            adapter,
+            action: WorkerAdapterAction::Move {
+                to: Position::new(1, 0),
+            },
+        };
+        let result = WorkerAdapterActionResult {
+            adapter,
+            action_kind: WorkerAdapterActionKind::Move,
+            status: WorkerAdapterActionStatus::Completed,
+        };
+        let reason = WorkerAdapterRejectionReason::UnsupportedActionKind {
+            kind: WorkerAdapterActionKind::Deposit,
+        };
+        let mut log = EventLog::new();
+
+        record_adapter_declaration_observed(&mut log, state.tick, declaration.clone());
+        record_adapter_action_request_observed(&mut log, state.tick, request.clone());
+        record_adapter_action_result_observed(&mut log, state.tick, result.clone());
+        record_adapter_rejection_observed(&mut log, state.tick, adapter, reason);
+
+        assert_eq!(state, before);
+        assert_eq!(log.len(), 4);
+        assert!(matches!(
+            &log.events()[0].kind,
+            EventKind::AdapterDeclarationObserved { declaration: observed }
+                if observed == &declaration
+        ));
+        assert!(matches!(
+            &log.events()[1].kind,
+            EventKind::AdapterActionRequestObserved { request: observed }
+                if observed == &request
+        ));
+        assert!(matches!(
+            &log.events()[2].kind,
+            EventKind::AdapterActionResultObserved { result: observed }
+                if observed == &result
+        ));
+        assert!(matches!(
+            &log.events()[3].kind,
+            EventKind::AdapterRejectionObserved { reason: observed, .. }
+                if observed == &reason
+        ));
+        assert!(!log.events().iter().any(|event| matches!(
+            event.kind,
+            EventKind::ActionRequested { .. }
+                | EventKind::ActionApplied { .. }
+                | EventKind::PolicyRejected { .. }
+                | EventKind::RiskBlockedAction { .. }
+                | EventKind::ActionRejected { .. }
+        )));
+        assert_eq!(
+            replay_events(&state, log.events()).expect("adapter evidence should replay as no-op"),
+            state
+        );
     }
 
     #[test]

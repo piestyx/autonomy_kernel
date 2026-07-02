@@ -65,6 +65,8 @@ pub use demo_report::{
 pub use event_log::{
     assignment_for_action_event, events_for_assignment, parse_validate_and_record_proposal,
     record_action, record_action_with_context, record_action_with_policy,
+    record_adapter_action_request_observed, record_adapter_action_result_observed,
+    record_adapter_declaration_observed, record_adapter_rejection_observed,
     record_bounded_proposal_accepted, record_bounded_proposal_applied,
     record_bounded_proposal_rejected, record_bounded_proposal_suggested, record_command_applied,
     record_command_submitted, record_decision_emitted, record_objective_accepted,

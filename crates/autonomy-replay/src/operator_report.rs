@@ -606,6 +606,10 @@ fn notable_event_from_event(event: &EventEnvelope) -> Option<OperatorNotableEven
         | EventKind::TaskAssigned { .. }
         | EventKind::RiskAssessed { .. }
         | EventKind::BoundedProposalAccepted { .. }
+        | EventKind::AdapterDeclarationObserved { .. }
+        | EventKind::AdapterActionRequestObserved { .. }
+        | EventKind::AdapterActionResultObserved { .. }
+        | EventKind::AdapterRejectionObserved { .. }
         | EventKind::PolicyAccepted { .. }
         | EventKind::ActionRequested { .. } => None,
     }

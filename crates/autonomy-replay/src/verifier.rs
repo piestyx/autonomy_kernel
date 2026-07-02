@@ -570,6 +570,10 @@ pub fn verify_event_stream(events: &[EventEnvelope]) -> Vec<VerificationFailure>
             | EventKind::BoundedProposalAccepted { .. }
             | EventKind::BoundedProposalRejected { .. }
             | EventKind::BoundedProposalApplied { .. }
+            | EventKind::AdapterDeclarationObserved { .. }
+            | EventKind::AdapterActionRequestObserved { .. }
+            | EventKind::AdapterActionResultObserved { .. }
+            | EventKind::AdapterRejectionObserved { .. }
             | EventKind::FailureInjected { .. }
             | EventKind::RecoveryEmitted { .. } => {}
         }
@@ -832,6 +836,10 @@ fn next_executable_work_event(events: &[EventEnvelope], start: usize) -> Option<
             | EventKind::BoundedProposalAccepted { .. }
             | EventKind::BoundedProposalRejected { .. }
             | EventKind::BoundedProposalApplied { .. }
+            | EventKind::AdapterDeclarationObserved { .. }
+            | EventKind::AdapterActionRequestObserved { .. }
+            | EventKind::AdapterActionResultObserved { .. }
+            | EventKind::AdapterRejectionObserved { .. }
             | EventKind::FailureInjected { .. }
             | EventKind::RecoveryEmitted { .. } => {}
         }
