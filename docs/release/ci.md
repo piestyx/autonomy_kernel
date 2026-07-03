@@ -120,6 +120,8 @@ checks and after observing a green GitHub Actions run on the target commit:
   control prototype.
 - `docs/release/v0.4-tag-checklist.md` for the post-v0.3 control-path hardening
   layer.
+- `docs/release/v0.5-tag-checklist.md` for the adapter-prep and
+  local-intelligence-input boundary layer.
 
 ## Non-Goals
 

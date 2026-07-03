@@ -19,8 +19,13 @@ It is accurate to describe the current repository as:
   control regression tests;
 - a small set of deterministic positive, degraded, and negative mission runs
   that exercise mission-loop, risk-window, recovery, and outcome paths;
-- a deterministic worker adapter contract spike that defines capability/action
-  request and result shapes without implementing real worker IO;
+- world-owned stable worker capability declarations, with transient
+  availability, risk, telemetry, and adapter health remaining contextual inputs;
+- a deterministic worker adapter contract spike with inert adapter evidence,
+  deterministic in-process simulation, and explicit adapter-result conversion
+  through kernel authority, without implementing real worker IO;
+- a deterministic read-only mission snapshot shape and snapshot-driven scripted
+  advisory proposals for future local intelligence/proposal inputs;
 - a repository with deterministic run capsules, fingerprints, verification
   reports, scenario manifests, operator reports, a Rust CLI, an optional BEAM
   adapter, and CI quality gate with a named control invariant smoke.
@@ -67,6 +72,7 @@ validation is limited to the current direct worker action model.
 Mission-control behavior is bounded and scripted. The controller and replanning
 layers emit deterministic decisions that still route through risk, policy,
 reducer, event, and replay paths. Static plan templates generate candidate work
-only; they are not a general planner. Worker adapter contract data is inert
-unless future work explicitly routes derived actions through the existing kernel
-authority path.
+only; they are not a general planner. Worker adapter contract data, adapter
+evidence events, simulated adapter results, mission snapshots, and
+snapshot-driven scripted proposals are inert unless future work explicitly
+routes derived actions through the existing kernel authority path.

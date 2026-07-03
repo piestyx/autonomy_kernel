@@ -63,8 +63,13 @@ The repository currently includes:
 - a shared deterministic mission execution loop, capability/dependency gates,
   static plan-template candidates, mission outcomes, and negative mission
   scenarios for bounded control-path regression;
-- a deterministic worker adapter contract spike that defines future worker
-  capability/action request and result shapes without real worker IO;
+- world-owned stable worker capability facts while transient availability, risk,
+  telemetry, and adapter health remain contextual inputs;
+- a deterministic worker adapter contract spike, inert adapter evidence events,
+  a tiny in-process worker contract simulation harness, and explicit
+  adapter-result conversion through kernel authority without real worker IO;
+- deterministic read-only `MissionSnapshot` facts and snapshot-driven scripted
+  advisory proposals for future local intelligence/proposal inputs;
 - a bounded deterministic continuous run loop with `continuous-mining`;
 - a deterministic delayed-command latency run with `latency-manual-mining`;
 - a deterministic telemetry/risk run with `risk-shift-mining`;
@@ -171,6 +176,10 @@ local control prototype checklist for a human-managed `v0.3.0` tag candidate.
 The `docs/release/v0.4-tag-checklist.md` file records the control-path hardening
 checklist after mission-loop, risk-window, template, outcome, negative-scenario,
 worker-adapter-contract, and CI-control-smoke work.
+The `docs/release/v0.5-tag-checklist.md` file records the adapter-prep and
+local-intelligence-input boundary checklist after stable capability ownership,
+adapter evidence, in-process adapter simulation, adapter-result conversion,
+MissionSnapshot, and scripted advisory proposal work.
 
 ## Evidence Artifacts
 
@@ -264,8 +273,13 @@ Current limitations:
 - policy validation is limited to current direct worker actions;
 - mission-control decisions still route through risk, policy, reducer, event,
   and replay paths;
-- the worker adapter contract is typed boundary data only and does not implement
-  real worker IO, networking, hardware, or external process integration;
+- stable worker capabilities are world-owned facts, but transient
+  availability, risk, telemetry, and adapter health remain contextual inputs;
+- worker adapter contract data, adapter evidence events, in-process simulated
+  adapter results, and snapshot-driven scripted proposals are inert unless
+  explicitly converted and routed through existing kernel authority paths;
+- the worker adapter contract and simulation harness do not implement real
+  worker IO, networking, hardware, or external process integration;
 - event logs and capsules are in-memory/stdout workflows unless future work adds
   persistence;
 - fingerprints are equivalence aids only.
@@ -292,7 +306,7 @@ scenarios/            scenario documentation
 
 ## Status
 
-This repository currently has four release-prep tracks:
+This repository currently has five release-prep tracks:
 
 - V1 candidate: the deterministic kernel/evidence spine, tracked in
   `docs/release/v1-tag-checklist.md`;
@@ -301,7 +315,9 @@ This repository currently has four release-prep tracks:
 - `v0.3.0` candidate: the mission-aware local control layer, tracked in
   `docs/release/v0.3-tag-checklist.md`;
 - `v0.4.0` candidate: the post-v0.3 control-path hardening layer, tracked in
-  `docs/release/v0.4-tag-checklist.md`.
+  `docs/release/v0.4-tag-checklist.md`;
+- `v0.5.0` candidate: the adapter-prep and local-intelligence-input boundary
+  layer, tracked in `docs/release/v0.5-tag-checklist.md`.
 
 No tag is created by the repository contents alone. Tag creation remains a human
 operator step.

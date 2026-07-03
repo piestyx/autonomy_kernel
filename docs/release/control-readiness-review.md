@@ -7,7 +7,12 @@ regression suite have been added. It also reflects the post-v0.3 hardening work:
 one mission-pack run migrated onto the shared loop, one risk run migrated to
 explicit risk windows, template-fed candidate flow, mission outcome evidence
 visibility, negative mission scenarios, a worker adapter contract spike, and a
-named CI control invariant smoke.
+named CI control invariant smoke. It also reflects the adapter-prep and
+local-intelligence-input boundary work: world-owned stable capabilities, inert
+adapter evidence events, deterministic in-process worker contract simulation,
+explicit adapter-result conversion through kernel authority, expanded authority
+abuse tests, read-only mission snapshots, and snapshot-driven scripted advisory
+proposals.
 
 This is a prototype review. It does not claim production robotics readiness,
 real-world safety certification, cryptographic proof, live AI planning, or a
@@ -20,12 +25,14 @@ general planner.
 | Mission intent | Bounded mission goals, progress evaluation, worker/resource summaries, mission phases, and mission outcomes. | Unit tests, mission loop tests, and replay-backed mission runs. |
 | Task execution | Deterministic multi-tick task start, progress, interrupt, abort, resume, and completion state. | Reducer tests, controller harness tests, control regression tests, comparative runs. |
 | Allocation | Pure deterministic allocation over mission status, workers, resources, active work, capability requirements, and dependency gates. | Allocation tests, recovery tests, control regression tests, and mission-pack runs. |
+| Capability ownership | Stable worker capability declarations are world-owned facts; transient availability, risk, telemetry, and adapter health remain contextual inputs. | Capability tests, allocation tests, snapshot tests, and control regression tests. |
 | Local control | Bounded controller decisions to continue, interrupt, start allocated work, wait, or no-op. | Controller tests and controller execution harness tests. |
 | Risk response | Centralized task execution risk gates and deterministic risk windows for task start/progress/resume proxies before reducer mutation. | Risk tests, latency-critical run, multi-risk run, control regression tests. |
 | Recovery | Explicit resume/replacement semantics for interrupted work. | Recovery tests, sequential recovery and multi-risk runs. |
 | Mission loop | Shared deterministic loop composing phase, risk, allocation, recovery, controller decisions, harness execution, and outcomes. | Mission loop tests and control regression tests. |
 | Negative outcomes | Terminal blocked, failed objective, and timed-out mission endings are represented by bounded comparative runs. | Negative mission run tests and CLI smokes. |
-| Worker adapter contract | Typed deterministic identity, capability, action request, inert result, and rejection shapes for future simulated/external workers. | Worker adapter unit tests and control regression tests. |
+| Worker adapter contract | Typed deterministic identity, capability, action request, inert result, rejection, simulated result, and explicit conversion shapes for future simulated/external workers. | Worker adapter unit tests and control regression tests. |
+| Snapshot/proposal input | Read-only mission snapshots and snapshot-driven scripted advisory proposals expose bounded input facts without execution authority. | Snapshot tests, scripted proposal tests, and control regression tests. |
 | Evidence | Event logs, replay verification, run capsules, deterministic fingerprints, and evidence bundle output. | Scenario tests, comparative tests, CLI smoke checks. |
 
 ## Authority Chain
@@ -101,12 +108,17 @@ The current implementation is intentionally bounded:
 - The scheduler is minimal and domain-specific.
 - The controller emits bounded decisions; it is not a planner.
 - Replanning is risk-triggered and scripted; it is not an optimizer.
-- Capability compatibility is explicit metadata, not learned capability
-  inference.
+- Stable capability compatibility is explicit world-owned metadata, not learned
+  capability inference. Transient worker availability, risk, telemetry, and
+  adapter health are still contextual facts.
+- Mission snapshots and scripted proposal generation are read-only/advisory
+  inputs. They do not execute actions, allocate, append events, or mutate world
+  state.
 - Evidence is in-memory/stdout and does not include persistence or signing.
 - The BEAM adapter is optional and process-boundary based.
-- The worker adapter contract is an inert typed boundary only; it has no
-  networking, hardware, async runtime, external worker process, or persistence.
+- The worker adapter contract, inert adapter evidence events, and in-process
+  simulation harness have no networking, hardware, async runtime, external
+  worker process, real adapter IO, or persistence.
 
 The repository does not claim:
 
@@ -124,22 +136,23 @@ The repository does not claim:
 |---|---|---|
 | Scope drift into planning | Controller/replanning outputs are bounded and deterministic. | Future work could accidentally make controller logic an execution authority. |
 | Scenario-local logic duplication | Shared harness, risk gates, and mission loop centralize key execution paths. | Some demos still use scripted mission glue around scheduling and deposits. |
-| Capability metadata consistency | CapabilityContext routes allocation/recovery/controller-facing inputs through shared facts. | Capabilities are not yet first-class persisted world state. |
-| Adapter boundary interpretation | The worker adapter contract is typed and inert. | Future adapter work must not let adapter reports mutate world state or bypass risk/policy/reducer/event paths. |
+| Capability metadata consistency | Stable worker capabilities are world-owned facts and transient availability remains contextual. | Future work must avoid treating transient telemetry or adapter health as stable capability declarations. |
+| Adapter boundary interpretation | Adapter evidence and simulated results are typed and inert unless explicitly converted and gate-routed. | Future adapter work must not let adapter reports mutate world state or bypass risk/policy/reducer/event paths. |
+| Snapshot/proposal authority drift | Mission snapshots and scripted proposals are read-only advisory inputs. | Future intelligence/proposal layers must remain non-authoritative until explicit validated conversion. |
 | Evidence over-interpretation | Docs call fingerprints equivalence aids, not cryptographic proof. | Review/demo material must keep claims constrained. |
 | Domain narrowness | Mission pack exercises several mission shapes. | All shapes remain mining/grid-world examples. |
 | Regression risk in control paths | CLI smoke checks, deterministic tests, and a focused control regression suite cover flagship control boundaries. | Wider refactors should add invariant tests before changing execution paths. |
 
 ## Recommended Next Engineering Priorities
 
-1. Define which capability metadata, if any, should become first-class world
-   state rather than allocation input data.
-2. Reduce remaining scenario-local mission glue where it duplicates existing
+1. Reduce remaining scenario-local mission glue where it duplicates existing
    harness, recovery, or scheduler paths.
-3. Extend focused invariant tests around authority boundaries when new controller
+2. Extend focused invariant tests around authority boundaries when new controller
    decisions or recovery paths are introduced.
-4. Expand combined-run negative tests for unsafe recovery, incompatible
+3. Expand combined-run negative tests for unsafe recovery, incompatible
    replacement, policy rejection, and reducer invalidity in combined runs.
+4. Keep adapter-related work in-process, deterministic, and non-authoritative
+   until explicit kernel routing is required.
 5. Keep evidence packaging small and derived from existing replay/capsule data;
    avoid adding a parallel reporting platform.
 6. Before any public milestone tag, re-run fixed fingerprints, CLI smoke checks,
