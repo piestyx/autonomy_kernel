@@ -5,28 +5,32 @@ use autonomy_core::{
     Tick, WorkerId,
 };
 use autonomy_replay::{
-    gate_task_execution_risk, record_action_with_policy, record_adapter_action_request_observed,
-    record_adapter_action_result_observed, record_adapter_declaration_observed,
-    record_adapter_rejection_observed, record_risk_assessed, replay_events, CommandSource,
-    ControllerExecutionInput, ControllerExecutionStatus, DelayedCommandQueue, EventKind, EventLog,
-    ExecutionError, OperatorCommand, TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
+    gate_task_execution_risk, parse_validate_and_record_proposal, record_action_with_policy,
+    record_adapter_action_request_observed, record_adapter_action_result_observed,
+    record_adapter_declaration_observed, record_adapter_rejection_observed, record_risk_assessed,
+    replay_events, CommandSource, ControllerExecutionInput, ControllerExecutionStatus,
+    DelayedCommandQueue, EventKind, EventLog, ExecutionError, OperatorCommand,
+    TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
 };
 use autonomy_sim::{
-    allocate_resources, apply_action, convert_adapter_result_to_worker_action,
-    evaluate_local_autonomy_with_context, evaluate_mission_goal, evaluate_mission_outcome,
-    evaluate_task_recovery, simulate_worker_adapter_request, ActionPolicy, AllocationCandidateTask,
-    AllocationResult, AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
-    CapabilityContext, CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
-    ControllerRiskState, DependencyContext, DependencyId, DependencyRequirementStatus,
-    LocalAutonomyDecision, MissionContinuationCondition, MissionExecutionDisposition, MissionGoal,
-    MissionGoalKind, MissionOutcomeExecutionState, MissionOutcomeInput, MissionOutcomeReason,
-    MissionOutcomeRecoveryState, MissionOutcomeStatus, MissionPhase, MissionPhaseReason,
-    MissionRiskLevel, MissionSafetyPriority, ResourceKind, ResourceNode, ResumeEligibility,
-    Storage, Task, TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType,
-    TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction,
-    WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
-    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
-    WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+    accepted_proposal_to_plan, allocate_resources, apply_action,
+    convert_adapter_result_to_worker_action, evaluate_local_autonomy_with_context,
+    evaluate_mission_goal, evaluate_mission_outcome, evaluate_task_recovery, select_plan_templates,
+    selected_template_candidates, simulate_worker_adapter_request, ActionPolicy,
+    AllocationCandidateTask, AllocationResult, AllocationTaskPriority, AllocationWorker,
+    AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
+    ControllerDecisionReason, ControllerDecisionType, ControllerRiskState, DependencyContext,
+    DependencyId, DependencyRequirementStatus, LocalAutonomyDecision, MissionContinuationCondition,
+    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionOutcomeExecutionState,
+    MissionOutcomeInput, MissionOutcomeReason, MissionOutcomeRecoveryState, MissionOutcomeStatus,
+    MissionPhase, MissionPhaseReason, MissionRiskLevel, MissionSafetyPriority, PlanTemplate,
+    PlanTemplateId, PlanTemplateKind, ProposalPlanIds, ProposalRejection, ResourceKind,
+    ResourceNode, ResumeEligibility, Storage, Task, TaskDependency, TaskDuration, TaskKind,
+    TaskRecoveryDecisionType, TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker,
+    WorkerAction, WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
+    WorkerAdapterActionResult, WorkerAdapterActionStatus, WorkerAdapterDeclaration,
+    WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason, WorkerCapability, WorkerRole,
+    WorkerStatus, WorldState,
 };
 
 const OBJECTIVE_ID: ObjectiveId = ObjectiveId(9100);
@@ -170,6 +174,41 @@ fn permissive_policy() -> ActionPolicy {
         allow_repair_worker: true,
         max_mine_quantity: Some(Quantity::new(10)),
     }
+}
+
+fn valid_proposal_text() -> &'static str {
+    "objective=maintain_stockpile\nresource=iron\nminimum=10\nworker_id=1\nresource_node_id=1\nstorage_id=1\nmine_quantity=10"
+}
+
+fn unknown_worker_proposal_text() -> &'static str {
+    "objective=maintain_stockpile\nresource=iron\nminimum=10\nworker_id=999\nresource_node_id=1\nstorage_id=1\nmine_quantity=10"
+}
+
+fn has_worker_execution_event(log: &EventLog) -> bool {
+    log.events().iter().any(|event| {
+        matches!(
+            event.kind,
+            EventKind::RiskAssessed { .. }
+                | EventKind::PolicyAccepted { .. }
+                | EventKind::PolicyRejected { .. }
+                | EventKind::ActionRequested { .. }
+                | EventKind::ActionApplied { .. }
+                | EventKind::ActionRejected { .. }
+                | EventKind::RiskBlockedAction { .. }
+        )
+    })
+}
+
+fn has_lifecycle_record_event(log: &EventLog) -> bool {
+    log.events().iter().any(|event| {
+        matches!(
+            event.kind,
+            EventKind::ObjectiveAccepted { .. }
+                | EventKind::DecisionEmitted { .. }
+                | EventKind::TaskCreated { .. }
+                | EventKind::TaskAssigned { .. }
+        )
+    })
 }
 
 fn start_action() -> WorkerAction {
@@ -328,6 +367,129 @@ fn reducer_invalidity_remains_distinct_from_policy_and_risk() {
 }
 
 #[test]
+fn policy_denied_action_is_not_reducer_attempted() {
+    let state = world();
+    let action = WorkerAction::Mine {
+        worker_id: WORKER_ID,
+        node_id: NODE_ID,
+        quantity: Quantity::new(10),
+    };
+    let policy = ActionPolicy {
+        max_mine_quantity: Some(Quantity::new(1)),
+        ..permissive_policy()
+    };
+    let mut log = EventLog::new();
+
+    let result = record_action_with_policy(&state, &mut log, action, None, &policy);
+
+    assert!(matches!(result, Err(ExecutionError::Policy(_))));
+    assert_eq!(state, world());
+    assert!(log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::PolicyRejected { .. })));
+    assert!(!log.events().iter().any(|event| matches!(
+        event.kind,
+        EventKind::ActionRequested { .. }
+            | EventKind::ActionApplied { .. }
+            | EventKind::ActionRejected { .. }
+    )));
+}
+
+#[test]
+fn mechanically_invalid_action_is_reducer_rejected_after_earlier_gates_pass() {
+    let state = world();
+    let action = WorkerAction::Mine {
+        worker_id: WORKER_ID,
+        node_id: ResourceNodeId::new(999),
+        quantity: Quantity::new(1),
+    };
+    let gate = gate_task_execution_risk(&TelemetryState::default(), &action, None);
+    let mut log = EventLog::new();
+
+    let result = record_action_with_policy(&state, &mut log, action, None, &permissive_policy());
+
+    assert!(matches!(gate, TaskExecutionRiskGate::Allowed { .. }));
+    assert!(matches!(result, Err(ExecutionError::Sim(_))));
+    assert_eq!(state, world());
+    assert!(matches!(
+        log.events()[0].kind,
+        EventKind::PolicyAccepted { .. }
+    ));
+    assert!(matches!(
+        log.events()[1].kind,
+        EventKind::ActionRequested { .. }
+    ));
+    assert!(matches!(
+        log.events()[2].kind,
+        EventKind::ActionRejected { .. }
+    ));
+    assert!(!log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::RiskBlockedAction { .. })));
+}
+
+#[test]
+fn rejected_proposal_does_not_create_lifecycle_records_or_actions() {
+    let state = world();
+    let mut log = EventLog::new();
+
+    let result =
+        parse_validate_and_record_proposal(&state, &mut log, unknown_worker_proposal_text());
+
+    assert!(matches!(result, Err(ProposalRejection::Validation(_))));
+    assert_eq!(
+        replay_events(&state, log.events()).expect("proposal rejection should replay inertly"),
+        state
+    );
+    assert!(log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::ProposalRejected { .. })));
+    assert!(!log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::ProposalAccepted { .. })));
+    assert!(!has_lifecycle_record_event(&log));
+    assert!(!has_worker_execution_event(&log));
+}
+
+#[test]
+fn accepted_proposal_creates_inert_plan_data_without_worker_execution() {
+    let state = world();
+    let before = state.clone();
+    let mut log = EventLog::new();
+
+    let proposal = parse_validate_and_record_proposal(&state, &mut log, valid_proposal_text())
+        .expect("proposal should validate");
+    let plan = accepted_proposal_to_plan(
+        &proposal,
+        ProposalPlanIds {
+            objective_id: OBJECTIVE_ID,
+            decision_id: DECISION_ID,
+            mine_task_id: TASK_ID,
+            mine_assignment_id: ASSIGNMENT_ID,
+            deposit_task_id: SECOND_TASK_ID,
+            deposit_assignment_id: PREREQUISITE_ASSIGNMENT_ID,
+        },
+    );
+
+    assert_eq!(state, before);
+    assert_eq!(plan.mine_assignment.worker_id, WORKER_ID);
+    assert_eq!(
+        replay_events(&state, log.events()).expect("proposal acceptance should replay inertly"),
+        state
+    );
+    assert!(log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::ProposalAccepted { .. })));
+    assert!(!has_lifecycle_record_event(&log));
+    assert!(!has_worker_execution_event(&log));
+}
+
+#[test]
 fn controller_harness_mutates_only_via_reducer_event_path() {
     let state = world();
     let allocation = AllocationResult {
@@ -382,6 +544,176 @@ fn controller_harness_mutates_only_via_reducer_event_path() {
         .events()
         .iter()
         .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+}
+
+#[test]
+fn controller_decision_evaluation_is_inert_until_harness_executes() {
+    let state = world();
+    let before = state.clone();
+    let allocation = AllocationResult {
+        allocations: vec![autonomy_sim::ResourceAllocation {
+            assignment: assignment(),
+            task: task(TASK_ID),
+            asset: autonomy_sim::AllocationAsset::ResourceNode(NODE_ID),
+            worker_capabilities: vec![WorkerCapability::Mine],
+            task_requirements: vec![mine_requirement()],
+            dependencies: Vec::new(),
+        }],
+        skipped: Vec::new(),
+    };
+    let capability_context = CapabilityContext::from_allocation_result(&allocation);
+    let dependency_context = DependencyContext::from_allocation_result(&allocation);
+
+    let decisions = evaluate_local_autonomy_with_context(
+        &state,
+        &mission(&state),
+        ControllerRiskState::Nominal,
+        &allocation,
+        &capability_context,
+        &dependency_context,
+    );
+
+    assert_eq!(state, before);
+    assert!(state.task_executions.is_empty());
+    assert!(decisions.decisions.iter().any(|decision| {
+        matches!(
+            decision.decision,
+            ControllerDecisionType::StartAllocatedWork { .. }
+        )
+    }));
+
+    let mut log = EventLog::new();
+    let result = autonomy_replay::execute_controller_decisions(
+        &state,
+        &mut log,
+        ControllerExecutionInput {
+            mission: &mission(&state),
+            risk: ControllerRiskState::Nominal,
+            allocation: &allocation,
+            capability_context: &capability_context,
+            dependency_context: &dependency_context,
+            telemetry: &TelemetryState::default(),
+            policy: &permissive_policy(),
+            task_risk_projections: &[],
+        },
+        decisions.decisions,
+    );
+
+    assert!(result
+        .final_state
+        .task_executions
+        .contains_key(&ASSIGNMENT_ID));
+    assert!(log
+        .events()
+        .iter()
+        .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+}
+
+#[test]
+fn template_candidates_are_candidate_only_until_allocation_and_controller_gates() {
+    let state = world();
+    let before = state.clone();
+    let workers = [worker_input(
+        WORKER_ID,
+        AllocationWorkerStatus::Available,
+        vec![WorkerCapability::Mine],
+    )];
+    let template = PlanTemplate {
+        id: PlanTemplateId::new(1),
+        kind: PlanTemplateKind::GenericOrderedWork,
+        priority: 0,
+        candidates: vec![candidate(
+            ASSIGNMENT_ID,
+            task(TASK_ID),
+            vec![mine_requirement()],
+            Vec::new(),
+        )],
+    };
+
+    let selection = select_plan_templates(&state, &mission(&state), &workers, &[template]);
+    let candidates = selected_template_candidates(&selection);
+
+    assert_eq!(state, before);
+    assert_eq!(candidates.len(), 1);
+    assert!(state.task_executions.is_empty());
+
+    let allocation = allocate_resources(&state, &mission(&state), &workers, &candidates);
+    let capability_context = CapabilityContext::from_allocation_inputs(&workers, &candidates);
+    let dependency_context = DependencyContext::from_candidate_tasks(&candidates);
+    let decisions = evaluate_local_autonomy_with_context(
+        &state,
+        &mission(&state),
+        ControllerRiskState::Nominal,
+        &allocation,
+        &capability_context,
+        &dependency_context,
+    );
+
+    assert_eq!(state, before);
+    assert!(decisions.decisions.iter().any(|decision| {
+        matches!(
+            decision.decision,
+            ControllerDecisionType::StartAllocatedWork { .. }
+        )
+    }));
+}
+
+#[test]
+fn ineligible_template_candidate_cannot_bypass_capability_or_dependency_gates() {
+    let mut state = world();
+    state = apply_action(
+        &state,
+        &WorkerAction::StartTask {
+            task_id: SECOND_TASK_ID,
+            assignment_id: PREREQUISITE_ASSIGNMENT_ID,
+            worker_id: WORKER_ID,
+            required_duration: TaskDuration::new(3),
+        },
+    )
+    .expect("prerequisite task starts");
+    let workers = [worker_input(
+        WORKER_ID,
+        AllocationWorkerStatus::Available,
+        vec![WorkerCapability::Transport],
+    )];
+    let template = PlanTemplate {
+        id: PlanTemplateId::new(2),
+        kind: PlanTemplateKind::GenericOrderedWork,
+        priority: 0,
+        candidates: vec![candidate(
+            ASSIGNMENT_ID,
+            task(TASK_ID),
+            vec![mine_requirement()],
+            vec![TaskDependency {
+                id: DependencyId::new(1),
+                prerequisite_assignment_id: PREREQUISITE_ASSIGNMENT_ID,
+                required_status: DependencyRequirementStatus::Completed,
+            }],
+        )],
+    };
+
+    let selection = select_plan_templates(&state, &mission(&state), &workers, &[template]);
+    let candidates = selected_template_candidates(&selection);
+    let allocation = allocate_resources(&state, &mission(&state), &workers, &candidates);
+    let capability_context = CapabilityContext::from_allocation_inputs(&workers, &candidates);
+    let dependency_context = DependencyContext::from_candidate_tasks(&candidates);
+    let decisions = evaluate_local_autonomy_with_context(
+        &state,
+        &mission(&state),
+        ControllerRiskState::Nominal,
+        &allocation,
+        &capability_context,
+        &dependency_context,
+    );
+
+    assert!(candidates.is_empty());
+    assert!(allocation.allocations.is_empty());
+    assert!(decisions.decisions.iter().all(|decision| {
+        !matches!(
+            decision.decision,
+            ControllerDecisionType::StartAllocatedWork { .. }
+        )
+    }));
 }
 
 #[test]
@@ -464,6 +796,49 @@ fn worker_adapter_evidence_events_are_inert_until_kernel_execution_path() {
             | EventKind::RiskBlockedAction { .. }
             | EventKind::ActionRejected { .. }
     )));
+}
+
+#[test]
+fn invalid_adapter_conversion_fails_before_risk_policy_or_reducer() {
+    let state = world();
+    let adapter = WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID);
+    let declaration = WorkerAdapterDeclaration::new(
+        adapter,
+        vec![WorkerCapability::Mine],
+        vec![WorkerAdapterActionKind::Move],
+    );
+    let request = WorkerAdapterActionRequest {
+        adapter,
+        action: WorkerAdapterAction::Move {
+            to: Position::new(1, 0),
+        },
+    };
+    let mismatched_result = WorkerAdapterActionResult {
+        adapter,
+        action_kind: WorkerAdapterActionKind::Deposit,
+        status: WorkerAdapterActionStatus::Completed,
+    };
+    let mut log = EventLog::new();
+
+    record_adapter_action_request_observed(&mut log, state.tick, request.clone());
+    record_adapter_action_result_observed(&mut log, state.tick, mismatched_result.clone());
+    let converted =
+        convert_adapter_result_to_worker_action(&declaration, &request, &mismatched_result);
+
+    assert_eq!(
+        converted,
+        Err(WorkerAdapterRejectionReason::ResultActionKindMismatch {
+            expected: WorkerAdapterActionKind::Move,
+            actual: WorkerAdapterActionKind::Deposit,
+        })
+    );
+    assert_eq!(
+        replay_events(&state, log.events())
+            .expect("invalid adapter evidence should replay inertly"),
+        state
+    );
+    assert!(!has_worker_execution_event(&log));
+    assert_eq!(state, world());
 }
 
 #[test]
