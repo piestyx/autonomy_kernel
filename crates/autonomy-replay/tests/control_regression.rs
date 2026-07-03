@@ -15,22 +15,23 @@ use autonomy_replay::{
 use autonomy_sim::{
     accepted_proposal_to_plan, allocate_resources, apply_action, build_mission_snapshot,
     convert_adapter_result_to_worker_action, evaluate_local_autonomy_with_context,
-    evaluate_mission_goal, evaluate_mission_outcome, evaluate_task_recovery, select_plan_templates,
-    selected_template_candidates, simulate_worker_adapter_request, ActionPolicy,
-    AllocationCandidateTask, AllocationResult, AllocationTaskPriority, AllocationWorker,
-    AllocationWorkerStatus, Assignment, CapabilityContext, CapabilityRequirement,
-    ControllerDecisionReason, ControllerDecisionType, ControllerRiskState, DependencyContext,
-    DependencyId, DependencyRequirementStatus, LocalAutonomyDecision, MissionContinuationCondition,
-    MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionOutcomeExecutionState,
-    MissionOutcomeInput, MissionOutcomeReason, MissionOutcomeRecoveryState, MissionOutcomeStatus,
-    MissionPhase, MissionPhaseReason, MissionRiskLevel, MissionSafetyPriority,
-    MissionSnapshotInput, PlanTemplate, PlanTemplateId, PlanTemplateKind, ProposalPlanIds,
-    ProposalRejection, ResourceKind, ResourceNode, ResumeEligibility, Storage, Task,
-    TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType, TaskRecoveryMode,
-    TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction, WorkerAdapterAction,
-    WorkerAdapterActionKind, WorkerAdapterActionRequest, WorkerAdapterActionResult,
-    WorkerAdapterActionStatus, WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef,
-    WorkerAdapterRejectionReason, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
+    evaluate_mission_goal, evaluate_mission_outcome, evaluate_task_recovery,
+    generate_scripted_intelligence_proposals, select_plan_templates, selected_template_candidates,
+    simulate_worker_adapter_request, ActionPolicy, AllocationCandidateTask, AllocationResult,
+    AllocationTaskPriority, AllocationWorker, AllocationWorkerStatus, Assignment,
+    CapabilityContext, CapabilityRequirement, ControllerDecisionReason, ControllerDecisionType,
+    ControllerRiskState, DependencyContext, DependencyId, DependencyRequirementStatus,
+    LocalAutonomyDecision, MissionContinuationCondition, MissionExecutionDisposition, MissionGoal,
+    MissionGoalKind, MissionOutcomeExecutionState, MissionOutcomeInput, MissionOutcomeReason,
+    MissionOutcomeRecoveryState, MissionOutcomeStatus, MissionPhase, MissionPhaseReason,
+    MissionRiskLevel, MissionSafetyPriority, MissionSnapshotInput, PlanTemplate, PlanTemplateId,
+    PlanTemplateKind, ProposalPlanIds, ProposalRejection, ResourceKind, ResourceNode,
+    ResumeEligibility, ScriptedIntelligenceProposalKind, Storage, Task, TaskDependency,
+    TaskDuration, TaskKind, TaskRecoveryDecisionType, TaskRecoveryMode, TaskRecoveryReason,
+    TaskRecoveryRiskState, Worker, WorkerAction, WorkerAdapterAction, WorkerAdapterActionKind,
+    WorkerAdapterActionRequest, WorkerAdapterActionResult, WorkerAdapterActionStatus,
+    WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason,
+    WorkerCapability, WorkerRole, WorkerStatus, WorldState,
 };
 
 const OBJECTIVE_ID: ObjectiveId = ObjectiveId(9100);
@@ -643,6 +644,51 @@ fn mission_snapshot_does_not_mutate_world_or_event_log() {
     assert_eq!(snapshot.tick, state.tick);
     assert_eq!(snapshot.candidate_work.len(), 1);
     assert!(snapshot.allocations.is_empty());
+    assert!(!has_worker_execution_event(&log));
+}
+
+#[test]
+fn scripted_snapshot_proposal_is_advisory_until_kernel_routing() {
+    let state = world();
+    let before = state.clone();
+    let mission = mission(&state);
+    let log = EventLog::new();
+    let workers = [worker_input(
+        WORKER_ID,
+        AllocationWorkerStatus::Available,
+        vec![WorkerCapability::Mine],
+    )];
+    let candidates = [candidate(
+        ASSIGNMENT_ID,
+        task(TASK_ID),
+        vec![mine_requirement()],
+        Vec::new(),
+    )];
+    let snapshot = build_mission_snapshot(MissionSnapshotInput {
+        state: &state,
+        mission: &mission,
+        phase: None,
+        outcome: None,
+        allocation: None,
+        workers: &workers,
+        candidate_tasks: &candidates,
+        recent_rejections: &[],
+    });
+
+    let proposals = generate_scripted_intelligence_proposals(&snapshot);
+
+    assert_eq!(state, before);
+    assert!(log.events().is_empty());
+    assert_eq!(proposals.proposals.len(), 1);
+    assert!(matches!(
+        proposals.proposals[0].proposal,
+        ScriptedIntelligenceProposalKind::SuggestCandidateWork {
+            assignment_id: ASSIGNMENT_ID,
+            task_id: TASK_ID,
+        }
+    ));
+    assert!(proposals.proposals[0].requires_authority_route());
+    assert!(state.task_executions.is_empty());
     assert!(!has_worker_execution_event(&log));
 }
 
