@@ -18,6 +18,7 @@ pub mod reducer;
 pub mod replanning;
 pub mod scenario;
 pub mod scheduler;
+pub mod snapshot;
 pub mod task;
 pub mod worker_adapter;
 pub mod world;
@@ -93,6 +94,13 @@ pub use scenario::{
     MINING_BOOTSTRAP_WORKER_BATTERY, MINING_BOOTSTRAP_WORKER_ID,
 };
 pub use scheduler::{schedule_next_action, ScheduleBlockReason, ScheduleOutcome};
+pub use snapshot::{
+    build_mission_snapshot, MissionSnapshot, MissionSnapshotAllocation,
+    MissionSnapshotAllocationSkip, MissionSnapshotCandidateWork, MissionSnapshotInput,
+    MissionSnapshotMission, MissionSnapshotRejection, MissionSnapshotRejectionSource,
+    MissionSnapshotResource, MissionSnapshotRisk, MissionSnapshotStockpile,
+    MissionSnapshotTaskExecution, MissionSnapshotWorker,
+};
 pub use task::{
     Decision, DecisionKind, Task, TaskDuration, TaskExecution, TaskExecutionStatus, TaskKind,
 };

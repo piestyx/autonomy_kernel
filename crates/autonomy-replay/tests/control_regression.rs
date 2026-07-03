@@ -13,7 +13,7 @@ use autonomy_replay::{
     TaskExecutionRiskGate, TaskRiskProjection, TelemetryState,
 };
 use autonomy_sim::{
-    accepted_proposal_to_plan, allocate_resources, apply_action,
+    accepted_proposal_to_plan, allocate_resources, apply_action, build_mission_snapshot,
     convert_adapter_result_to_worker_action, evaluate_local_autonomy_with_context,
     evaluate_mission_goal, evaluate_mission_outcome, evaluate_task_recovery, select_plan_templates,
     selected_template_candidates, simulate_worker_adapter_request, ActionPolicy,
@@ -23,14 +23,14 @@ use autonomy_sim::{
     DependencyId, DependencyRequirementStatus, LocalAutonomyDecision, MissionContinuationCondition,
     MissionExecutionDisposition, MissionGoal, MissionGoalKind, MissionOutcomeExecutionState,
     MissionOutcomeInput, MissionOutcomeReason, MissionOutcomeRecoveryState, MissionOutcomeStatus,
-    MissionPhase, MissionPhaseReason, MissionRiskLevel, MissionSafetyPriority, PlanTemplate,
-    PlanTemplateId, PlanTemplateKind, ProposalPlanIds, ProposalRejection, ResourceKind,
-    ResourceNode, ResumeEligibility, Storage, Task, TaskDependency, TaskDuration, TaskKind,
-    TaskRecoveryDecisionType, TaskRecoveryMode, TaskRecoveryReason, TaskRecoveryRiskState, Worker,
-    WorkerAction, WorkerAdapterAction, WorkerAdapterActionKind, WorkerAdapterActionRequest,
-    WorkerAdapterActionResult, WorkerAdapterActionStatus, WorkerAdapterDeclaration,
-    WorkerAdapterId, WorkerAdapterRef, WorkerAdapterRejectionReason, WorkerCapability, WorkerRole,
-    WorkerStatus, WorldState,
+    MissionPhase, MissionPhaseReason, MissionRiskLevel, MissionSafetyPriority,
+    MissionSnapshotInput, PlanTemplate, PlanTemplateId, PlanTemplateKind, ProposalPlanIds,
+    ProposalRejection, ResourceKind, ResourceNode, ResumeEligibility, Storage, Task,
+    TaskDependency, TaskDuration, TaskKind, TaskRecoveryDecisionType, TaskRecoveryMode,
+    TaskRecoveryReason, TaskRecoveryRiskState, Worker, WorkerAction, WorkerAdapterAction,
+    WorkerAdapterActionKind, WorkerAdapterActionRequest, WorkerAdapterActionResult,
+    WorkerAdapterActionStatus, WorkerAdapterDeclaration, WorkerAdapterId, WorkerAdapterRef,
+    WorkerAdapterRejectionReason, WorkerCapability, WorkerRole, WorkerStatus, WorldState,
 };
 
 const OBJECTIVE_ID: ObjectiveId = ObjectiveId(9100);
@@ -607,6 +607,43 @@ fn controller_decision_evaluation_is_inert_until_harness_executes() {
         .events()
         .iter()
         .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+}
+
+#[test]
+fn mission_snapshot_does_not_mutate_world_or_event_log() {
+    let state = world();
+    let before = state.clone();
+    let mission = mission(&state);
+    let log = EventLog::new();
+    let workers = [worker_input(
+        WORKER_ID,
+        AllocationWorkerStatus::Available,
+        vec![WorkerCapability::Mine],
+    )];
+    let candidates = [candidate(
+        ASSIGNMENT_ID,
+        task(TASK_ID),
+        vec![mine_requirement()],
+        Vec::new(),
+    )];
+
+    let snapshot = build_mission_snapshot(MissionSnapshotInput {
+        state: &state,
+        mission: &mission,
+        phase: None,
+        outcome: None,
+        allocation: None,
+        workers: &workers,
+        candidate_tasks: &candidates,
+        recent_rejections: &[],
+    });
+
+    assert_eq!(state, before);
+    assert!(log.events().is_empty());
+    assert_eq!(snapshot.tick, state.tick);
+    assert_eq!(snapshot.candidate_work.len(), 1);
+    assert!(snapshot.allocations.is_empty());
+    assert!(!has_worker_execution_event(&log));
 }
 
 #[test]
