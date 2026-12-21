@@ -91,8 +91,8 @@ pub enum WorkerAdapterAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkerAdapterActionResult {
-    pub adapter: WorkerAdapterRef,
-    pub action_kind: WorkerAdapterActionKind,
+    /// Echo the full request. A completed move cannot authorise a different destination.
+    pub request: WorkerAdapterActionRequest,
     pub status: WorkerAdapterActionStatus,
 }
 
@@ -115,6 +115,9 @@ pub enum WorkerAdapterRejectionReason {
     ResultActionKindMismatch {
         expected: WorkerAdapterActionKind,
         actual: WorkerAdapterActionKind,
+    },
+    ResultActionPayloadMismatch {
+        kind: WorkerAdapterActionKind,
     },
     ResultNotCompleted,
 }
@@ -183,18 +186,7 @@ pub fn validate_worker_adapter_request(
     declaration: &WorkerAdapterDeclaration,
     request: &WorkerAdapterActionRequest,
 ) -> Result<WorkerAction, WorkerAdapterRejectionReason> {
-    if request.adapter != declaration.adapter {
-        return Err(WorkerAdapterRejectionReason::AdapterMismatch {
-            expected: declaration.adapter,
-            actual: request.adapter,
-        });
-    }
-
-    let kind = request.action_kind();
-    if !declaration.supports(kind) {
-        return Err(WorkerAdapterRejectionReason::UnsupportedActionKind { kind });
-    }
-
+    check_request(declaration, request, None)?;
     Ok(worker_action_from_adapter_request(request))
 }
 
@@ -202,10 +194,28 @@ pub fn simulate_worker_adapter_request(
     declaration: &WorkerAdapterDeclaration,
     request: &WorkerAdapterActionRequest,
 ) -> Result<WorkerAdapterActionResult, WorkerAdapterRejectionReason> {
+    check_request(declaration, request, None)?;
+    Ok(WorkerAdapterActionResult {
+        request: request.clone(),
+        status: WorkerAdapterActionStatus::Completed,
+    })
+}
+
+fn check_request(
+    declaration: &WorkerAdapterDeclaration,
+    request: &WorkerAdapterActionRequest,
+    reported_by: Option<WorkerAdapterRef>,
+) -> Result<(), WorkerAdapterRejectionReason> {
     if request.adapter != declaration.adapter {
         return Err(WorkerAdapterRejectionReason::AdapterMismatch {
             expected: declaration.adapter,
             actual: request.adapter,
+        });
+    }
+    if let Some(actual) = reported_by.filter(|adapter| *adapter != request.adapter) {
+        return Err(WorkerAdapterRejectionReason::AdapterMismatch {
+            expected: request.adapter,
+            actual,
         });
     }
 
@@ -213,12 +223,7 @@ pub fn simulate_worker_adapter_request(
     if !declaration.supports(kind) {
         return Err(WorkerAdapterRejectionReason::UnsupportedActionKind { kind });
     }
-
-    Ok(WorkerAdapterActionResult {
-        adapter: request.adapter,
-        action_kind: kind,
-        status: WorkerAdapterActionStatus::Completed,
-    })
+    Ok(())
 }
 
 pub fn convert_adapter_result_to_worker_action(
@@ -226,28 +231,16 @@ pub fn convert_adapter_result_to_worker_action(
     request: &WorkerAdapterActionRequest,
     result: &WorkerAdapterActionResult,
 ) -> Result<WorkerAction, WorkerAdapterRejectionReason> {
-    if request.adapter != declaration.adapter {
-        return Err(WorkerAdapterRejectionReason::AdapterMismatch {
-            expected: declaration.adapter,
-            actual: request.adapter,
-        });
-    }
-    if result.adapter != request.adapter {
-        return Err(WorkerAdapterRejectionReason::AdapterMismatch {
-            expected: request.adapter,
-            actual: result.adapter,
-        });
-    }
-
+    check_request(declaration, request, Some(result.request.adapter))?;
     let kind = request.action_kind();
-    if !declaration.supports(kind) {
-        return Err(WorkerAdapterRejectionReason::UnsupportedActionKind { kind });
-    }
-    if result.action_kind != kind {
+    if result.request.action_kind() != kind {
         return Err(WorkerAdapterRejectionReason::ResultActionKindMismatch {
             expected: kind,
-            actual: result.action_kind,
+            actual: result.request.action_kind(),
         });
+    }
+    if result.request.action != request.action {
+        return Err(WorkerAdapterRejectionReason::ResultActionPayloadMismatch { kind });
     }
 
     match result.status {
@@ -430,8 +423,10 @@ mod tests {
     fn adapter_result_is_an_inert_fact_not_state_mutation() {
         let state = build_mining_bootstrap_world();
         let result = WorkerAdapterActionResult {
-            adapter: adapter_ref(),
-            action_kind: WorkerAdapterActionKind::Mine,
+            request: request(WorkerAdapterAction::Mine {
+                node_id: MINING_BOOTSTRAP_NODE_ID,
+                quantity: Quantity::ONE,
+            }),
             status: WorkerAdapterActionStatus::Completed,
         };
 
@@ -456,8 +451,7 @@ mod tests {
         assert_eq!(
             first,
             Ok(WorkerAdapterActionResult {
-                adapter: adapter_ref(),
-                action_kind: WorkerAdapterActionKind::Move,
+                request,
                 status: WorkerAdapterActionStatus::Completed,
             })
         );
@@ -522,6 +516,27 @@ mod tests {
     }
 
     #[test]
+    fn completed_mine_cannot_be_reused_for_a_different_quantity() {
+        let declaration = declaration_with(
+            vec![WorkerCapability::Mine],
+            vec![WorkerAdapterActionKind::Mine],
+        );
+        let mine = |quantity| {
+            request(WorkerAdapterAction::Mine {
+                node_id: MINING_BOOTSTRAP_NODE_ID,
+                quantity,
+            })
+        };
+        let result = simulate_worker_adapter_request(&declaration, &mine(Quantity::ONE)).unwrap();
+        assert_eq!(
+            convert_adapter_result_to_worker_action(&declaration, &mine(Quantity::new(2)), &result),
+            Err(WorkerAdapterRejectionReason::ResultActionPayloadMismatch {
+                kind: WorkerAdapterActionKind::Mine,
+            })
+        );
+    }
+
+    #[test]
     fn adapter_result_conversion_rejects_mismatched_result_kind() {
         let declaration = declaration_with(
             vec![WorkerCapability::Mine],
@@ -531,8 +546,13 @@ mod tests {
             to: Position::new(1, 0),
         });
         let result = WorkerAdapterActionResult {
-            adapter: adapter_ref(),
-            action_kind: WorkerAdapterActionKind::Mine,
+            request: WorkerAdapterActionRequest {
+                adapter: adapter_ref(),
+                action: WorkerAdapterAction::Mine {
+                    node_id: MINING_BOOTSTRAP_NODE_ID,
+                    quantity: Quantity::ONE,
+                },
+            },
             status: WorkerAdapterActionStatus::Completed,
         };
 
@@ -555,8 +575,7 @@ mod tests {
             to: Position::new(1, 0),
         });
         let result = WorkerAdapterActionResult {
-            adapter: adapter_ref(),
-            action_kind: WorkerAdapterActionKind::Move,
+            request: request.clone(),
             status: WorkerAdapterActionStatus::Accepted,
         };
 

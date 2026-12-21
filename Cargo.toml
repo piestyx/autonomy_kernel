@@ -4,6 +4,7 @@ members = [
     "crates/autonomy-core",
     "crates/autonomy-replay",
     "crates/autonomy-sim",
+    "crates/settlement",
 ]
 resolver = "2"
 

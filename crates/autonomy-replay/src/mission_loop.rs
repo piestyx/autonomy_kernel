@@ -13,7 +13,7 @@ use autonomy_sim::{
 
 use crate::{
     controller_harness::{
-        execute_controller_decisions, ControllerExecutionInput, ControllerExecutionOutcome,
+        execute_before_telemetry, ControllerExecutionInput, ControllerExecutionOutcome,
         ControllerExecutionStatus, TaskRiskProjection,
     },
     event_log::{
@@ -236,7 +236,13 @@ where
         );
         previous_risk = current_risk;
 
-        let execution = execute_controller_decisions(
+        let next_update = input
+            .telemetry_updates
+            .iter()
+            .map(|update| update.tick())
+            .filter(|tick| *tick > state.tick)
+            .min();
+        let execution = execute_before_telemetry(
             &state,
             log,
             ControllerExecutionInput {
@@ -250,6 +256,7 @@ where
                 task_risk_projections: input.task_risk_projections,
             },
             replanning.decisions,
+            next_update,
         );
         tick.decisions = execution.decisions;
         tick.controller_outcomes = execution.outcomes;
@@ -990,6 +997,51 @@ mod tests {
             .events()
             .iter()
             .any(|event| matches!(event.kind, EventKind::ActionApplied { .. })));
+    }
+
+    #[test]
+    fn a_mid_batch_fault_prevents_the_second_worker_starting() {
+        let mut log = EventLog::new();
+        let projections = [
+            (ASSIGNMENT_ID, WORKER_ID, NODE_ID),
+            (SECOND_ASSIGNMENT_ID, SECOND_WORKER_ID, SECOND_NODE_ID),
+        ]
+        .map(|(assignment_id, worker_id, node_id)| TaskRiskProjection {
+            assignment_id,
+            projected_action: WorkerAction::Mine {
+                worker_id,
+                node_id,
+                quantity: Quantity::new(10),
+            },
+        });
+        let result = execute_mission_loop(
+            MissionExecutionLoopInput {
+                initial_state: two_worker_world(),
+                max_ticks: 3,
+                goal: &goal(Quantity::new(20)),
+                initial_telemetry: TelemetryState::default(),
+                telemetry_updates: &[TelemetryUpdate::PowerMargin {
+                    tick: Tick::new(1),
+                    value: PowerMargin::Critical,
+                }],
+                policy: &policy(),
+                task_risk_projections: &projections,
+                build_workers: workers,
+                build_candidates: two_candidates,
+                evaluate_recovery: |_, _, _, _, _, _| None,
+            },
+            &mut log,
+        );
+        assert_eq!(result.final_state.tick, Tick::new(1));
+        assert_eq!(result.final_telemetry.power_margin, PowerMargin::Critical);
+        assert_eq!(result.ticks[0].controller_outcomes.len(), 1);
+        assert_eq!(result.ticks[0].decisions.len(), 1);
+        assert!(!result
+            .final_state
+            .task_executions
+            .contains_key(&SECOND_ASSIGNMENT_ID));
+        assert_eq!(result.stop_reason, MissionExecutionStopReason::Blocked);
+        assert!(result.replay_verified);
     }
 
     #[test]

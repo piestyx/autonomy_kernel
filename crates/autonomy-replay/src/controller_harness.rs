@@ -66,7 +66,7 @@ pub fn execute_controller_tick(
     log: &mut EventLog,
     input: ControllerExecutionInput<'_>,
 ) -> ControllerExecutionResult {
-    let mut decisions = evaluate_local_autonomy_with_context(
+    let decisions = evaluate_local_autonomy_with_context(
         state,
         input.mission,
         input.risk,
@@ -75,8 +75,6 @@ pub fn execute_controller_tick(
         input.dependency_context,
     )
     .decisions;
-    decisions.sort_by_key(decision_sort_key);
-
     execute_controller_decisions(state, log, input, decisions)
 }
 
@@ -84,7 +82,17 @@ pub fn execute_controller_decisions(
     state: &WorldState,
     log: &mut EventLog,
     input: ControllerExecutionInput<'_>,
+    decisions: Vec<LocalAutonomyDecision>,
+) -> ControllerExecutionResult {
+    execute_before_telemetry(state, log, input, decisions, None)
+}
+
+pub(crate) fn execute_before_telemetry(
+    state: &WorldState,
+    log: &mut EventLog,
+    input: ControllerExecutionInput<'_>,
     mut decisions: Vec<LocalAutonomyDecision>,
+    next_update: Option<Tick>,
 ) -> ControllerExecutionResult {
     decisions.sort_by_key(decision_sort_key);
 
@@ -93,6 +101,11 @@ pub fn execute_controller_decisions(
     let mut outcomes = Vec::new();
 
     for decision in decisions.iter().cloned() {
+        // Each successful legacy action advances time. Once a new sample
+        // is due the mission loop must refresh telemetry and replan the rest.
+        if next_update.is_some_and(|due| current_state.tick >= due) {
+            break;
+        }
         let start_tick = current_state.tick;
         let action = control_decision_to_action(&decision);
         let assignment_id = action.as_ref().and_then(action_assignment_id);
@@ -159,6 +172,7 @@ pub fn execute_controller_decisions(
         });
     }
 
+    decisions.truncate(outcomes.len());
     ControllerExecutionResult {
         initial_tick,
         final_state: current_state,

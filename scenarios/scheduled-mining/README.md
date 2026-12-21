@@ -1,82 +1,23 @@
-# Scheduled Mining Scenario
+# Scheduled mining
 
-The scheduled mining scenario demonstrates the first deterministic scheduler path in Autonomy Kernel. It uses existing objective, task, assignment, policy, event, reducer, and replay primitives without adding planning or automatic task creation.
+The miner can reach both the iron and the depot from the starting
+square. In [the first run](../mining-bootstrap/README.md) we sent it
+for a walk anyway.
 
-## Purpose
-
-This scenario proves that a scheduler can select the next worker action for an existing assignment, record that decision, pass the action through policy gates, and replay the resulting state transitions.
-
-It is intentionally narrow. It is not a general planner, route planner, task generator, persistence layer, or autonomous reasoning system.
-
-## Initial World
-
-- One miner worker with `WorkerId(1)`.
-- One iron resource node with `ResourceNodeId(1)`.
-- One storage depot with `StorageId(1)`.
-- Miner starts active at `(0, 0)`.
-- Iron node is at `(1, 0)`.
-- Storage is at `(0, 1)`.
-- Iron node starts with `100` iron.
-- Storage starts with `0` iron.
-- Worker starts with `10` battery.
-
-## Manual Structure
-
-The scenario records a manually created objective, decision, mining task, and mining assignment:
-
-```text
-ObjectiveAccepted
-DecisionEmitted
-TaskCreated
-TaskAssigned
+```sh
+cargo run -q -p autonomy-cli -- run-scenario scheduled-mining
+cargo run -q -p autonomy-cli -- export-artifact scheduled-mining lines
 ```
 
-After the scheduled mining step succeeds, the scenario manually records a deposit task and deposit assignment for the same worker. The scheduler does not create objectives, decisions, tasks, or assignments.
+This time the scenario gives the miner a job, then asks the scheduler
+what to do next. It picks `Mine`. Once the miner is carrying the ten
+iron, the scenario assigns the deposit job and the scheduler picks
+`Deposit`. Neither job needs a move.
 
-## Deterministic Scheduler Behaviour
+There are 14 events but only two ticks. For each job, look for
+`SchedulerEmitted`, `PolicyAccepted`, `ActionRequested` and
+`ActionApplied`. Only the last of those changes the world.
 
-For the mining task, the scheduler inspects the current worker and resource-node state. Because the worker is adjacent to the node, it emits a `Mine` action.
-
-For the deposit task, the scheduler inspects the current worker and storage state. Because the worker is carrying iron and is adjacent to storage, it emits a `Deposit` action.
-
-When movement is needed in scheduler tests, movement is one deterministic step toward the target, using the x-axis first and then the y-axis. The scenario itself does not require pathfinding.
-
-## Policy Gate Relationship
-
-Scheduled actions are not authoritative by themselves. The event stream records:
-
-```text
-SchedulerEmitted
-PolicyAccepted
-ActionRequested
-ActionApplied
-```
-
-If policy rejects a scheduled action, `PolicyRejected` is recorded and no `ActionRequested` event is emitted. This keeps the scheduler subordinate to kernel policy.
-
-## Expected Final State
-
-- Storage contains `10` iron.
-- Iron node has `90` iron remaining.
-- Worker is carrying no resource.
-- World tick is `2`.
-- Replay of the full event stream reproduces the final state.
-
-## What Replay Proves
-
-- Scheduler events are replay-compatible audit facts.
-- Scheduler events do not mutate world state.
-- Policy gates remain between scheduled output and reducer execution.
-- Applied action events remain the state reconstruction mechanism.
-- The final state is reconstructable from the initial world plus the event stream.
-
-## What This Does Not Prove
-
-- General planning.
-- Automatic objective decomposition.
-- Automatic task generation.
-- Multi-worker optimization.
-- Full pathfinding or route planning.
-- Distributed supervision.
-- Persistent event storage.
-- External system integration.
+[The scheduler tests](../../crates/autonomy-sim/src/scheduler.rs) cover
+longer journeys. The miner takes one step at a time, along x first,
+then y.

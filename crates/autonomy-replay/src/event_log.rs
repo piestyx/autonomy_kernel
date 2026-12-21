@@ -705,8 +705,7 @@ mod tests {
             },
         };
         let result = WorkerAdapterActionResult {
-            adapter,
-            action_kind: WorkerAdapterActionKind::Move,
+            request: request.clone(),
             status: WorkerAdapterActionStatus::Completed,
         };
         let reason = WorkerAdapterRejectionReason::UnsupportedActionKind {

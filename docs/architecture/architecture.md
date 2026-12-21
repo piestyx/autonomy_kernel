@@ -1,245 +1,97 @@
-# Architecture
+# How it works
 
-Autonomy Kernel is a deterministic control-substrate prototype. Each layer has a
-bounded responsibility, and execution authority narrows as work moves from
-proposal toward state change.
+If you pause just as the feeder fails, where is the battery? Who has it?
+How long would the walk take? Who’s qualified to fix the feeder? You can
+answer all four from the state on Mars. The crew don’t get to look ahead
+to see when a worker is going to come back on duty.
 
-```text
-Proposal Text
-    |
-    v
-Proposal Adapter
-    |
-    v
-Objective / Decision / Task / Assignment
-    |
-    v
-Scheduler
-    |
-    v
-Policy Gate
-    |
-    v
-Telemetry / Risk Gate
-    |
-    v
-Reducer / World State
-    |
-    v
-Event Log
-    |
-    +--> Replay Verification
-    +--> Causal Artifact
-    +--> Run Capsule
-    +--> Fingerprints
-    +--> Verification Report
-    +--> Operator Report
-    +--> Demo Report
+## One minute in Kestrel Basin
 
-Optional:
-BEAM Adapter -> Rust CLI -> Kernel Scenarios / Evidence Artifacts
+Start with [the reducer](../../crates/settlement/src/kernel.rs). It advances
+time once a minute, even if nobody can work. Here’s the order in which it
+does things.
 
-Continuous:
-Continuous Driver -> Scheduler -> Policy Gate -> Reducer / Event Log
+1. Apply the experiment changes, send any new orders and take a reading
+   for Earth. Deliver the messages due this minute in the order they were
+   sent. An alarm and the answer each take one trip. A zero-delay answer
+   can take effect immediately.
+2. [Decide what to do](../../crates/settlement/src/control.rs). Compare
+   the time left on reserve with the repair estimate and the walk to the
+   pump. Check the battery, the carrier and the current instructions.
+   The local crew can act on a new alarm themselves. Both crews can turn
+   down an order that’s no longer safe.
+3. [Ask each worker](../../crates/settlement/src/worker.rs) for one action.
+   All four start with the same view. The reducer handles their replies
+   in the order Ada, Dex, Kit, Sol. It checks the reply against the minute,
+   worker, observation and exact request. It then checks current risk,
+   permission and mechanics. If two robots want the last bit of power,
+   only one can spend it.
+4. Run the foundry and pump. A repair completed this minute counts before
+   the pump draws power. Check the landing after production at T128.
+   Send reports back to Earth.
 
-Latency:
-Delayed Command Queue -> Policy Gate -> Reducer / Event Log
+The event for that minute contains the timed inputs, four replies and notes
+about what happened. Replay starts with the same [world](../../crates/settlement/src/world.rs),
+runs the decisions again and uses the recorded replies. It checks the event
+order, inputs, notes and final state. A refusal can be a perfectly valid
+event. It costs that worker a minute.
 
-Risk:
-Telemetry Updates -> Risk Gate -> Reducer / Event Log
+## What the window knows
 
-Comparative:
-Manual Delayed Branch + Local Autonomy Branch -> Replay / Capsule Summary
+[The viewer](../../ui/mission.py) runs the Rust binary locally and reads
+the replay frames from stdout. Rewinding, changing speed or switching crews
+only changes the view. Editing an input runs the experiment again for both
+crews. It’s small enough to do all 42 runs for the delay chart while you
+wait. A much larger colony would need a different approach.
 
-Bounded Proposal:
-Scripted Local Proposer -> Risk / Policy Gate -> Reducer / Event Log
+You can see both crews and the forecast. The simulated Earth controller
+only learns about an incident when its report arrives. That distinction
+matters when you send an order yourself.
 
-Multi-Asset:
-Scripted Assignments -> Policy Gate -> Reducer / Event Log
+## The older experiments
 
-Mission Control:
-Mission Goal / Phase / Outcome
-    -> Capability + Dependency Eligibility
-    -> Static Template Candidates
-    -> Allocation / Recovery / Replanning
-    -> Controller Decision
-    -> Harness
-    -> Risk Gate
-    -> Policy Gate
-    -> Reducer / Event Log
+The [grid world](../cli/cli.md) is useful when I want to try one thing
+in isolation. Can a disabled miner spend power? What if a reply says the
+robot moved, but the destination has since changed?
+
+- [autonomy-core](../../crates/autonomy-core/src) holds the shared types
+  and fingerprint function.
+- [autonomy-sim](../../crates/autonomy-sim/src) handles grid actions,
+  policies, assignments, worker capabilities and proposals.
+- [autonomy-replay](../../crates/autonomy-replay/src) records events and
+  replays them. The [control tests](../../crates/autonomy-replay/tests/control_regression.rs)
+  show what happens when an action fails at each check.
+- [autonomy-cli](../../crates/autonomy-cli/src) runs the grid scenarios.
+  The optional [BEAM adapter](../../adapters/beam) can ask it to run a
+  small selection of them.
+
+A successful grid action advances the clock. Four workers could use up four
+ticks in a batch, while four idle workers could leave the clock where it
+was. The settlement has its own reducer so the pump loses a minute of
+reserve either way. It shares the fingerprint function with the grid.
+A fingerprint helps compare exports. It can’t tell you who produced them.
+
+## Where the ideas came from
+
+The [URML manifesto](https://github.com/URML-MARS/URML/blob/main/MANIFESTO.md)
+got me thinking about how a robot declares what it can do.
+[ToddlerBot](https://proceedings.mlr.press/v305/shi25a.html) is a useful
+example of keeping observations and actions separate.
+[JPL’s MEXEC](https://superintelligence.jpl.nasa.gov/public/projects/mexec/)
+asks a question that comes up here too. What other work can carry on
+when one job goes wrong?
+
+## Checking a change
+
+```bash
+cargo fmt --check
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+cargo run -q -p settlement -- --sweep
+/usr/bin/python3 -m unittest discover -s ui -v
+(cd adapters/beam && mix format --check-formatted && mix test)
+git diff --check
 ```
 
-## Authority Model
-
-Rust owns deterministic kernel semantics:
-
-- proposal parsing and validation;
-- objective, decision, task, and assignment lifecycle records;
-- scheduler output for existing assignments;
-- policy validation;
-- deterministic telemetry/risk assessment;
-- deterministic comparative branch orchestration;
-- deterministic bounded proposal suggestions;
-- deterministic scripted multi-worker/multi-asset run orchestration;
-- deterministic mission goals, task execution state, capability/dependency
-  eligibility, plan template candidate generation, allocation, recovery,
-  phase/outcome evaluation, bounded controller decisions, risk replanning, and
-  controller harness execution;
-- reducer and world-state transition rules;
-- event recording;
-- replay;
-- causal artifacts, run capsules, fingerprints, verification reports, scenario
-  manifests, operator reports, and demo reports.
-
-The BEAM adapter supervises adapter-level processes only. It invokes the Rust CLI
-for allowlisted requests and does not own state, policy, scheduler, proposal,
-replay, artifact, capsule, verification, or report semantics.
-
-The CLI is the current external process boundary. It produces deterministic
-stdout for known scenarios and evidence exports. It is not a network service,
-interactive UI, persistence system, or release mechanism.
-
-## Proposal Boundary
-
-The proposal adapter accepts a constrained line-based format. It parses proposal
-text deterministically, validates references against the current world state, and
-records proposal acceptance or rejection.
-
-Rejected proposals do not mutate state, advance ticks, create lifecycle records,
-emit scheduler output, or request worker actions.
-
-Accepted proposals become kernel lifecycle records only through explicit
-objective, decision, task, and assignment events. They do not execute actions
-directly.
-
-The bounded proposal layer is a separate scripted/local suggestion path. It can
-suggest stop, wait, or bounded action proposals based on deterministic context
-such as telemetry and risk. These suggestions are audit facts and do not execute
-actions directly. Accepted action proposals still pass through risk, policy, and
-reducer paths.
-
-## Scheduler and Policy Boundary
-
-The scheduler is minimal and grid-world-specific. It selects next worker actions
-for existing mining and deposit assignments. It does not create objectives,
-decisions, tasks, or assignments.
-
-Scheduler output is an audit fact, not execution authority. Scheduled actions
-must still pass through policy gates before reducer execution.
-
-Policy rejection is distinct from reducer rejection:
-
-- `PolicyRejected`: the kernel refused to attempt reducer execution.
-- `ActionRejected`: reducer execution was attempted and state rules rejected it.
-
-Telemetry/risk assessment is also distinct. `RiskBlockedAction` means the action
-was blocked because current deterministic telemetry made it unsafe to attempt.
-Risk blocking happens before reducer mutation and does not replace policy or
-reducer validation.
-
-## Mission Control Boundary
-
-The mission-control layer is bounded and deterministic. Mission goals, phases,
-outcomes, capability checks, dependency checks, static plan templates,
-allocation, recovery, controller decisions, and replanning are pure decision or
-classification surfaces until the controller execution harness converts an
-actionable decision into an existing worker action.
-
-The harness is not an execution authority. It routes any actionable controller
-decision through the same risk, policy, reducer, event, and replay paths used by
-other executable work. Risk blocking, policy rejection, and reducer rejection
-remain distinct outcomes.
-
-Static plan templates produce ordered candidate work only. They do not execute
-actions, optimize plans, or bypass capability, dependency, risk, policy, or
-reducer gates.
-
-## Reducer and Event Log
-
-World-state changes happen through reducer semantics. Successful actions advance
-state deterministically and produce applied-action events. Failed reducer actions
-leave state unchanged and are recorded as rejections.
-
-Events are the authoritative evidence stream for reconstructing scenario
-execution. Replay remains the state reconstruction mechanism.
-
-## Evidence Layer
-
-The evidence layer derives inspection artifacts from scenario runs and event
-streams:
-
-- replay verification checks final state reconstruction;
-- causal artifacts expose a compact causal graph;
-- run capsules package state summaries, event summaries, replay verification,
-  causal artifact output, notes, and fingerprints;
-- fingerprints compare canonical deterministic exports and are not
-  cryptographic guarantees;
-- verification reports check internal consistency of known scenario evidence;
-- scenario manifests record expected outcomes and supported commands;
-- operator reports summarize scenario evidence for human review.
-- demo reports combine selected evidence summaries into concise side-by-side
-  demonstration reports.
-
-These outputs are derived evidence. They do not mutate state, append events, or
-authorize execution.
-
-## Optional BEAM Adapter
-
-The optional BEAM adapter lives under `adapters/beam`. It demonstrates OTP
-supervision at the adapter boundary and can invoke the Rust CLI through
-allowlisted `System.cmd/3` argument-list calls.
-
-The adapter does not use shell strings, NIFs, Rustler, FFI, HTTP, networking, or
-distributed BEAM clustering. It does not duplicate Rust reducer, scheduler,
-policy, proposal, replay, or artifact logic.
-
-## Crate Layout
-
-- `autonomy-core`: typed identifiers, ticks, positions, quantities, errors, and
-  deterministic fingerprints.
-- `autonomy-sim`: grid-world entities, worker status, reducer, policies,
-  proposals, objectives, tasks, assignments, scheduler, mission goals, mission
-  phases/outcomes, task recovery, capability/dependency eligibility, plan
-  templates, allocation, bounded controller decisions, replanning, and scenario
-  construction helpers.
-- `autonomy-replay`: event logs, recording helpers, replay, artifacts, run
-  capsules, verification, manifests, operator reports, continuous runs,
-  delayed-command latency runs, telemetry/risk runs, comparative runs, bounded
-  proposal runs, multi-asset runs, demo reports, risk windows, controller
-  execution harness, mission execution loop, and scenario runners.
-- `autonomy-cli`: deterministic process boundary for known scenario execution and
-  evidence export.
-
-## CI Quality Gate
-
-The GitHub Actions workflow checks Rust formatting, Rust tests, clippy with
-warnings denied, representative CLI smoke commands, BEAM formatting and tests,
-diff whitespace, and banned private project-name references.
-
-CI is project hygiene only. It does not deploy, publish, upload coverage, create
-tags, or change runtime behavior.
-
-## Current Limits
-
-The current repository is intentionally narrow:
-
-- toy deterministic grid-world only;
-- no real robot control;
-- no networking or HTTP;
-- no persistence system;
-- no live LLM/provider calls;
-- no live intelligence layer, live LLM planning, or general planner;
-- no production distributed runtime;
-- no graph viewer or dashboard;
-- no cryptographic signing or tamper-proof audit;
-- no broad natural-language planning;
-- no general scheduler, planner, optimizer, or learned constraint engine;
-- no real-time latency model, stochastic environment, or competing-world
-  simulation;
-- no real sensor telemetry or stochastic risk model;
-- no live intelligence layer; local autonomy in comparative runs is scripted
-  bounded deterministic control.
-- no dynamic multi-worker planner, swarm intelligence, or real asset
-  coordination layer.
-- no production mission execution, safety certification, persistence, UI, or
-  networking.
+The desktop test opens a window and skips if there’s no display. The
+last adapter checks need Elixir and Erlang. Neither is needed for Mars.

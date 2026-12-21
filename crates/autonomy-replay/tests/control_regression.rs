@@ -897,8 +897,12 @@ fn invalid_adapter_conversion_fails_before_risk_policy_or_reducer() {
         },
     };
     let mismatched_result = WorkerAdapterActionResult {
-        adapter,
-        action_kind: WorkerAdapterActionKind::Deposit,
+        request: WorkerAdapterActionRequest {
+            adapter,
+            action: WorkerAdapterAction::Deposit {
+                storage_id: STORAGE_ID,
+            },
+        },
         status: WorkerAdapterActionStatus::Completed,
     };
     let mut log = EventLog::new();
@@ -922,6 +926,54 @@ fn invalid_adapter_conversion_fails_before_risk_policy_or_reducer() {
     );
     assert!(!has_worker_execution_event(&log));
     assert_eq!(state, world());
+}
+
+#[test]
+fn redirected_move_rejects_the_original_completion_before_execution() {
+    let state = world();
+    let adapter = WorkerAdapterRef::new(WorkerAdapterId::new(1), WORKER_ID);
+    let declaration = WorkerAdapterDeclaration::new(
+        adapter,
+        vec![WorkerCapability::Transport],
+        vec![WorkerAdapterActionKind::Move],
+    );
+    let movement = |x| WorkerAdapterActionRequest {
+        adapter,
+        action: WorkerAdapterAction::Move {
+            to: Position::new(x, 0),
+        },
+    };
+    let redirected = movement(-1);
+    let original_result = simulate_worker_adapter_request(&declaration, &movement(1)).unwrap();
+    let reason =
+        convert_adapter_result_to_worker_action(&declaration, &redirected, &original_result)
+            .expect_err("an earlier destination must not authorise the new move");
+    assert_eq!(
+        reason,
+        WorkerAdapterRejectionReason::ResultActionPayloadMismatch {
+            kind: WorkerAdapterActionKind::Move,
+        }
+    );
+
+    let mut log = EventLog::new();
+    record_adapter_action_request_observed(&mut log, state.tick, redirected.clone());
+    record_adapter_action_result_observed(&mut log, state.tick, original_result);
+    record_adapter_rejection_observed(&mut log, state.tick, adapter, reason);
+    assert!(!has_worker_execution_event(&log));
+    assert_eq!(replay_events(&state, log.events()).unwrap(), state);
+    let evidence = autonomy_replay::export_event_stream_lines(log.events());
+    assert!(evidence.contains("action=Move|to=-1,0"));
+    assert!(evidence.contains("action=Move|to=1,0|status=completed"));
+    assert!(evidence.contains("result_action_payload_mismatch|kind=move"));
+
+    let fresh = simulate_worker_adapter_request(&declaration, &redirected).unwrap();
+    assert_eq!(
+        convert_adapter_result_to_worker_action(&declaration, &redirected, &fresh),
+        Ok(WorkerAction::Move {
+            worker_id: WORKER_ID,
+            to: Position::new(-1, 0)
+        })
+    );
 }
 
 #[test]

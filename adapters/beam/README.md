@@ -1,85 +1,52 @@
-# BEAM Adapter Experiment
+# Running a grid-world job from Elixir
 
-This directory contains an optional BEAM/Elixir supervision boundary experiment for Autonomy Kernel.
+How much does Elixir need to know about mining? Very little.
+An OTP supervisor looks after one `ScenarioWorker`. The worker asks
+the Rust CLI to run a scenario and reads the result. Rust handles
+the work, the world and the replay.
 
-The Rust crates remain the deterministic kernel. They own world state, reducer semantics, policy gates, scheduler logic, replay, event interpretation, and causal graph extraction. The BEAM adapter does not replace or duplicate those responsibilities.
+The Mars simulation runs separately. You can leave Elixir out of it.
 
-## Purpose
+## Try a request
 
-The adapter demonstrates how a BEAM supervision tree can supervise a process that receives deterministic scenario-style requests and delegates supported execution to the Rust CLI. It is connective tissue for cross-runtime orchestration experiments, not a replacement execution engine.
+You'll need Cargo on your path and Elixir 1.17 or later in the 1.x series.
+There are no Hex dependencies. From the repository root, run
 
-BEAM is useful here because OTP supervision provides well-understood process lifecycle handling and restart behavior. WP12 uses that property only at the adapter boundary.
+```sh
+cd adapters/beam
+mix format --check-formatted
+mix test
+iex -S mix
+```
 
-## Current Behavior
-
-The adapter defines:
-
-- An OTP application.
-- A supervisor with one supervised scenario worker.
-- Deterministic request and response structs.
-- A controlled Rust CLI boundary module using `System.cmd/3` with argument lists.
-- Supported scenario names:
-  - `mining-bootstrap`
-  - `worker-failure`
-  - `policy-gate`
-  - `scheduled-mining`
-  - `proposal-adapter`
-- Supported artifact formats:
-  - `text`
-  - `lines`
-
-The scenario worker returns deterministic responses:
-
-- `:ok` with parsed Rust CLI summary fields for supported scenario runs.
-- `:unsupported_scenario` for unsupported scenario names.
-- `:unsupported_artifact_format` for unsupported artifact formats.
-- `:rust_cli_failed` for non-zero CLI exits or command invocation failure.
-- `:parse_failed` when Rust CLI stdout does not match the expected deterministic shape.
-
-The worker preserves caller-supplied request IDs. It does not generate random IDs and does not use wall-clock time for request handling.
-
-## Boundary Rules
-
-The adapter invokes Rust only through an allowlisted CLI process boundary:
+In IEx, try the same [scheduled mining](../../scenarios/scheduled-mining/README.md)
+job you'd run from the command line.
 
 ```elixir
-System.cmd("cargo", ["run", "-p", "autonomy-cli", "--", ...], cd: repo_root)
+alias AutonomyKernelBeam.{Messages, ScenarioWorker}
+request = %Messages.RunScenarioRequest{request_id: 42, scenario_name: "scheduled-mining"}
+result = ScenarioWorker.run_scenario(ScenarioWorker, request)
+{result.request_id, result.status, result.events, result.final_tick, result.replay_verified}
+# {42, :ok, 14, 2, true}
 ```
 
-Unsupported scenario names and artifact formats are rejected before command invocation. Commands are built from fixed argument lists, not shell strings.
+The 42 is yours. The worker returns it so you can match the reply
+to your request. Use `result.raw_output` to see what Rust printed.
 
-The adapter does not:
+## If a request fails
 
-- Own Rust world state.
-- Reimplement reducers, policy gates, schedulers, proposal parsing, replay, artifacts, or event semantics.
-- Infer or reinterpret proposal text.
-- Bypass the Rust CLI.
-- Accept arbitrary command arguments.
-- Execute shell strings.
-- Start ports or NIFs.
-- Use Rustler or FFI.
-- Start networking or HTTP services.
-- Claim production distributed supervision.
+[The CLI adapter](lib/autonomy_kernel_beam/rust_cli.ex) accepts
+`mining-bootstrap`, `worker-failure`, `policy-gate`, `scheduled-mining`
+and `proposal-adapter`. For an `ExportArtifactRequest`, use `"text"`
+or `"lines"` as the format.
 
-Rust remains authoritative for state transitions, policy decisions, scheduler output, proposal handling, replay, and artifact generation.
+- `:unsupported_scenario` or `:unsupported_artifact_format` means the
+  worker declined the request before starting Cargo.
+- `:rust_cli_failed` means it couldn't start the command or the command
+  exited with an error. Check the response's `error` field.
+- `:parse_failed` means the scenario ran but the
+  [parser](lib/autonomy_kernel_beam/rust_cli_parser.ex) couldn't read the summary.
 
-## Running Tests
-
-From this directory:
-
-```bash
-mix format
-mix test
-```
-
-No external dependencies are required.
-
-## Future Paths
-
-Possible later integration paths include:
-
-- A NIF/Rustler boundary with strict ownership rules.
-- A message bus boundary where Rust remains the authority for state transitions.
-- BEAM regional supervisor simulations for process isolation experiments.
-
-Those paths are not implemented in WP12.
+The adapter passes a fixed list of arguments to `System.cmd/3`.
+Each call starts a fresh run. Restarting the Elixir worker doesn't
+resume an interrupted simulation.

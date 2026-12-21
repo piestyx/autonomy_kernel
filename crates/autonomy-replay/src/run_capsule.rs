@@ -647,9 +647,8 @@ fn adapter_action_request_label(request: &WorkerAdapterActionRequest) -> String 
 
 fn adapter_action_result_label(result: &WorkerAdapterActionResult) -> String {
     format!(
-        "{}|action_kind={}|status={}",
-        adapter_ref_label(&result.adapter),
-        adapter_action_kind_label(result.action_kind),
+        "{}|status={}",
+        adapter_action_request_label(&result.request),
         adapter_action_status_label(result.status)
     )
 }
@@ -681,6 +680,10 @@ fn adapter_rejection_label(reason: &WorkerAdapterRejectionReason) -> String {
             "result_action_kind_mismatch|expected={}|actual={}",
             adapter_action_kind_label(*expected),
             adapter_action_kind_label(*actual)
+        ),
+        WorkerAdapterRejectionReason::ResultActionPayloadMismatch { kind } => format!(
+            "result_action_payload_mismatch|kind={}",
+            adapter_action_kind_label(*kind)
         ),
         WorkerAdapterRejectionReason::ResultNotCompleted => "result_not_completed".to_string(),
     }
