@@ -282,8 +282,109 @@ def _hab(c, stage, active, t):
         _light(c, -17, 9, ICE)
 
 
+def _survey(c):
+    corners = [(-60, -4), (-20, -24), (60, -4), (20, 16)]
+    c.set_dash([5, 4])
+    _poly(c, 0xAE6544, *corners, edge=WHITE)
+    c.set_dash([])
+    for x, y in corners:
+        _drum(c, x, y, 3, 10, ORANGE)
+
+
+def _garden(c, stage, active, t):
+    _box(c, -60, -4, 80, 40, 5, (STEEL, INK, SILVER))
+    lit = stage == 3 and active
+    if stage >= 2:
+        _poly(c, 0x175463, (-56, -9), (-56, -38), (20, -19), (20, 10))
+        _poly(c, 0x24798B, (20, 10), (20, -19), (38, -48), (56, -37), (56, -8))
+        # Two inclined growing racks sit behind a shared sheet of glazing.
+        for y in (-24, -10):
+            _line(c, SILVER, 3, (-56, y), (20, y + 19))
+            _line(c, INK, 1, (-56, y - 2), (20, y + 17))
+            if stage == 3:
+                for i in range(8):
+                    x, base = -51 + 9.5 * i, y - 1 + 9.5 * i / 4
+                    _line(c, 0x98DC37 if lit else 0x679F49, 2, (x, base - 1), (x, base - 6))
+                    _oval(c, x, base - 8, 1.7, 3, 0x90D32A if lit else 0x629533, None)
+                    for side in (-1, 1):
+                        _line(c, 0xDFFF65 if lit else 0x92C350, 3,
+                              (x, base - 4), (x + side * 2.4, base - 7 + side))
+        _paint(c, 0x78FFEE, .16)
+        c.move_to(-56, -38)
+        c.rel_line_to(76, 19)
+        c.rel_line_to(0, 29)
+        c.rel_line_to(-76, -19)
+        c.fill()
+        _paint(c, WHITE, .29)
+        for x, y in [(-51, -36), (-13, -27)]:
+            c.move_to(x, y)
+            c.rel_line_to(-5, 17)
+            c.rel_line_to(0, 10)
+            c.rel_line_to(9, -26)
+        c.fill()
+        _poly(c, 0x277888, (-38, -67), (-20, -56), (56, -37), (38, -48))
+        _poly(c, 0x56CCC8 if lit else 0x589CA6, (-56, -38), (-38, -67), (38, -48), (20, -19))
+        for x in (-29, 9):
+            y = -67 + (x + 38) / 4
+            _line(c, 0xA2F3EB, 4, (x, y + 3), (x - 15, y + 26))
+    # Glasshouse ribs remain visible during assembly.
+    for i in range(5):
+        x, y = -56 + i * 19, -9 + i * 4.75
+        _pipe(c, (x, y), (x, y - 29), (x + 18, y - 58), colour=CREAM, width=2)
+    _pipe(c, (-38, -67), (38, -48), (56, -37), (56, -8), colour=SILVER, width=2)
+    _pipe(c, (-56, -38), (20, -19), colour=CREAM, width=2)
+    if stage >= 2:
+        for y in (-29, -26, -23):
+            _line(c, INK, 1.6, (33, y + 2), (43, y - 3))
+        _box(c, 30, 7, 10, 19, 22)
+        _poly(c, INK, (41, 8), (41, -10), (55, -17), (55, 1))
+        _line(c, SILVER, 1, (48, 4), (48, -13))
+        if lit:
+            _light(c, 48, -10, ICE)
+            _light(c, -56 + (t % 4) * 19, -38 + (t % 4) * 4.75, ICE)
+
+
+def _still(c, stage, active, t):
+    _box(c, -60, -4, 80, 40, 5, (STEEL, INK, SILVER))
+    lit = stage == 3 and active
+    for x, y in [(31, -8), (13, 4)]:
+        _drum(c, x, y, 14, 4, STEEL, INK)
+        if stage >= 2:
+            _drum(c, x, y - 4, 13, 26, 0x3087DC if lit else 0x3F6590)
+            _drum(c, x, y - 21, 13, 3, SILVER, None)
+            _drum(c, x, y - 29, 14, 4, SILVER)
+            _drum(c, x, y - 33, 5, 3, STEEL, SILVER)
+    if stage == 1:
+        _pipe(c, (-52, -11), (-52, -59), (-10, -48), (-10, 0), colour=SILVER)
+        _line(c, STEEL, 2, (-52, -11), (-10, -48))
+        _line(c, STEEL, 2, (-52, -59), (-10, 0))
+        return
+    _pipe(c, (-21, -52), (-21, -65), (31, -52), (31, -43), colour=SILVER, width=6)
+    _box(c, -52, -11, 42, 14, 48, (WHITE, STEEL, SILVER))
+    # The condenser pipe doubles back across its cooling fins.
+    for x in range(-49, -11, 4):
+        y = -54 + (x + 49) / 4
+        _line(c, INK, 2, (x, y), (x, y + 38))
+    coil = []
+    for i in range(5):
+        y = -53 + i * 8
+        row = [(-46, y), (-16, y + 7.5)]
+        coil.extend(row[::-1] if i % 2 else row)
+    _pipe(c, *coil, colour=SILVER, width=4)
+    if stage == 3:
+        _pipe(c, coil[-1], (-16, -2), (14, 6), (14, -9), colour=GOLD)
+        _oval(c, -8, 0, 7, 7, WHITE)
+        _line(c, RED, 2, (-8, 0), (-5 if lit else -12, -3))
+        if lit:
+            _light(c, 14, -10, ICE)
+            for i in range(5):
+                f = t % 1 if i % 2 == 0 else 1 - t % 1
+                _light(c, -46 + f * 30, -53 + i * 8 + f * 7.5, ICE)
+
+
 _SITES = {"Mine": _mine, "Foundry": _foundry, "Pump": _pump,
-          "Relay": _relay, "Solar": _solar, "Hab": _hab}
+          "Relay": _relay, "Solar": _solar, "Hab": _hab,
+          "Garden": _garden, "Still": _still}
 
 
 def draw_site(cr, site, stage, active, t):
@@ -293,6 +394,10 @@ def draw_site(cr, site, stage, active, t):
     cr.set_dash([])
     cr.set_line_join(cairo.LINE_JOIN_ROUND)
     cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    if site in ("Garden", "Still") and not stage:
+        _survey(cr)
+        cr.restore()
+        return
     if site != "Hab" or stage:
         _paint(cr, 0x3A1D27, .42)
         cr.move_to(-51, 4)

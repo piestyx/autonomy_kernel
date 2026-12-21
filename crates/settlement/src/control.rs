@@ -187,6 +187,13 @@ impl World {
 
     pub fn begin(&mut self, lag: u16, authority: Authority, inputs: &[Input], notes: &mut Notes) {
         self.t += 1;
+        if self.colony.is_some() && self.t == END + 1 {
+            self.ore += crate::colony::SEAM;
+            notes.push((
+                Channel::Lab,
+                "Survey cleared four more crates for excavation.".into(),
+            ));
+        }
         let mut fault = false;
         let mut availability = false;
         for &input in inputs {
@@ -210,6 +217,7 @@ impl World {
                     Channel::Lab,
                     "Replayed Ada's previous worker response.".into(),
                 )),
+                Input::Plan(_) | Input::Freeze(_) | Input::Radio(_) => (),
                 Input::Fault => {
                     fault = true;
                     self.broken = true;
@@ -226,6 +234,10 @@ impl World {
                     ));
                 }
             }
+        }
+        if let Some(shift) = &mut self.colony {
+            shift.begin(self.t, lag, authority, inputs, notes);
+            return;
         }
         // Freeze telemetry before intervention, with identical instrumentation.
         let alert = fault || (availability && self.broken && self.cell_at.is_none());

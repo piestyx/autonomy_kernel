@@ -36,13 +36,31 @@ runs the decisions again and uses the recorded replies. It checks the event
 order, inputs, notes and final state. A refusal can be a perfectly valid
 event. It costs that worker a minute.
 
+## After the landing
+
+[The second shift](../runs/second-shift.md) runs that first landing
+through the same reducer with local control and a nine-minute link.
+Both crews start from this point. A [plan](../../crates/settlement/src/colony.rs)
+changes the order of the building work. The workers still choose their
+next actions. Ada can change direction with a panel. Kit finishes a weld
+already under way. Sol can meet Kit on site but can’t start a building
+until both panels are in place.
+
+The radio carries alarms, orders, reports and the minute and revision of
+each sample. T152 is the shared starting reading. The blackout pauses
+transit in both directions. When a sample arrives, HQ can read that
+minute’s immutable replay frame. The brief only looks at the last
+frame HQ received, so a failure you’ve scheduled for later can’t
+give the answer away.
+
 ## What the window knows
 
 [The viewer](../../ui/mission.py) runs the Rust binary locally and reads
 the replay frames from stdout. Rewinding, changing speed or switching crews
 only changes the view. Editing an input runs the experiment again for both
 crews. It’s small enough to do all 42 runs for the delay chart while you
-wait. A much larger colony would need a different approach.
+wait. The second shift adds [twenty runs](../../crates/settlement/src/rehearsal.rs)
+for the planning table. A much larger colony would need a different approach.
 
 You can see both crews and the forecast. The simulated Earth controller
 only learns about an incident when its report arrives. That distinction
@@ -88,6 +106,7 @@ cargo fmt --check
 cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 cargo run -q -p settlement -- --sweep
+cargo run -q -p settlement -- --colony --rehearse
 /usr/bin/python3 -m unittest discover -s ui -v
 (cd adapters/beam && mix format --check-formatted && mix test)
 git diff --check

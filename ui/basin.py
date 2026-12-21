@@ -6,11 +6,14 @@ from paint import BLACK, WHITE, GOLD, RED, BLUE, MINT, rect, line, dot, ink, lab
 from terrain import draw_terrain
 from structures import draw_site
 
+PROJECTS = {"Garden": (350, 120), "Still": (820, 405)}
 SITES = {"Mine": (140, 165), "Solar": (640, 108), "Foundry": (425, 295),
-         "Hab": (812, 207), "Pump": (236, 410), "Relay": (615, 423)}
+         "Hab": (812, 207), "Pump": (236, 410), "Relay": (615, 423), **PROJECTS}
 COLOURS = {"Ada": GOLD, "Dex": BLUE, "Kit": MINT, "Sol": 0xE7ACFF}
 # Slightly different lanes make passing workers readable.
 LANES = {"Ada": (15, 6), "Dex": (-22, 1), "Kit": (-17, 23), "Sol": (30, -9)}
+# Three workers can now share the same construction dock.
+SHIFT_LANES = {"Ada": (12, 6), "Dex": (-52, 1), "Kit": (-26, 23), "Sol": (51, -9)}
 
 
 def dock(site):
@@ -22,11 +25,30 @@ def lerp(a, b, f):
     return tuple(x + (y-x)*f for x, y in zip(a, b))
 
 
+def legs(site, length):
+    """Bend the Still road around the relay without changing its travel time."""
+    a, b = dock("Foundry"), dock(site)
+    if site == "Still":
+        bend = (659, 299)
+        return [(a, bend, length//2), (bend, b, length-length//2)]
+    return [(a, b, length)]
+
+
+def route(site, offset, lengths):
+    """Return all waypoints from the hub up to this recorded road offset."""
+    points = [dock("Foundry")]
+    for a, b, steps in legs(site, lengths.get(site, 0)):
+        if offset <= 0:
+            break
+        points.append(lerp(a, b, min(offset, steps)/steps))
+        offset -= steps
+    return points
+
+
 def position(frame, name, lengths):
     r = frame.units[name]
-    f = r.offset / lengths.get(r.road, 1)
-    x, y = lerp(dock("Foundry"), dock(r.road), f)
-    dx, dy = LANES[name]
+    x, y = route(r.road, r.offset, lengths)[-1]
+    dx, dy = (SHIFT_LANES if "Garden" in lengths else LANES)[name]
     return x + dx, y + dy
 
 
@@ -105,17 +127,57 @@ def track(c, a, b, length):
         c.set_dash([2, 2])
         line(c, 0x673224, 4, (x+u*side, y+v*side), (b[0]+u*side, b[1]+v*side), alpha=.45)
     c.restore()
-    for n in range(1, length):
+    for n in range(1 if a == dock("Foundry") else 0, length):
         dx, dy = lerp(a, b, n/length)
         dot(c, dx, dy, 1.6, WHITE, .6)
 
 
-def plaque(c, site, text, colour=WHITE):
+def plaque(c, site, text, colour=WHITE, dx=0, dy=0, detail=""):
     x, y = SITES[site]
-    y -= 89
-    w = 18 + len(text)*7.5
-    rect(c, x-w/2, y-12, w, 23, BLACK, 5, .85)
-    label(c, x, y+4, text, 12, colour, True, "centre", True)
+    x += dx
+    y += dy-89
+    w = 18 + max(len(text), len(detail))*7.5
+    h = 38 if detail else 23
+    rect(c, x-w/2, y-h//2-1, w, h, BLACK, 5, .85)
+    label(c, x, y-4 if detail else y+4, text, 12, colour, True, "centre", True)
+    if detail:
+        label(c, x, y+11, detail, 11, GOLD, True, "centre", True)
+
+
+def project_plaque(c, site, project):
+    status = ("SURVEY", "FRAME", "BUILT", "RUNNING" if project.active else "IDLE")[project.stage]
+    detail = ""
+    if project.stock:
+        detail = f"{project.stock} PANEL" + ("S" if project.stock != 1 else "")
+    if project.weld:
+        detail += f"  WELD {project.weld}/6"
+    plaque(c, site, f"{site.upper()}  {status}", MINT if project.active else WHITE,
+           dx=42 if site == "Still" else 0, detail=detail)
+
+
+def compare_ada(c, x, y, other, colour, workers):
+    """Keep the other carrier visible even when the two positions coincide."""
+    # Prefer the nearest space beside the road that leaves the crew and plaques legible.
+    def clear(cx, cy):
+        return (52 <= cx <= 908 and 16 <= cy <= 477
+                and all(abs(cx-u) > 68 or not v-48 < cy < v+35 for u, v in workers.values())
+                and all(abs(cx-u) > 127 or not v-120 < cy < v+28 for u, v in SITES.values()))
+
+    choices = ((x+dx, y+dy) for dy in (20, -24, 49, -56) for dx in (74, -74, 106, -106))
+    cx, cy = next((p for p in choices if clear(*p)), (x+74, y+20))
+    side = 1 if cx > x else -1
+    line(c, colour, 2, (cx-47*side, cy), (x+14*side, y))
+    rect(c, cx-47, cy-11, 94, 21, BLACK, 6, .9)
+    label(c, cx, cy+4, other+" · Ada", 13, colour, True, "centre")
+    c.save()
+    c.translate(x, y)
+    c.scale(1, .5)
+    c.new_path()
+    c.arc(0, 0, 14, 0, tau)
+    ink(c, colour)
+    c.set_line_width(3)
+    c.stroke()
+    c.restore()
 
 
 class Basin:
@@ -131,10 +193,14 @@ class Basin:
         c.paint()
         f, t = player.now, player.time
         m = player.mission
+        colony = player.settings.colony
+        frozen = colony and f.frozen
         prev = player.frames[max(0, f.t-1)]
         fraction = t - f.t + 1
         for site, length in m.lengths.items():
-            track(c, dock("Foundry"), dock(site), length)
+            if colony or site not in PROJECTS:
+                for a, b, steps in legs(site, length):
+                    track(c, a, b, steps)
         cable(c, f, t)
         if f.stage >= 3:
             line(c, BLACK, 4, SITES["Solar"], (725, 145), SITES["Hab"])
@@ -144,21 +210,35 @@ class Basin:
         unit = f.units[player.selected]
         if unit.job.startswith("To "):
             goal = unit.job.split()[1]
-            start = lerp(dock("Foundry"), dock(unit.road), unit.offset / m.lengths.get(unit.road, 1))
-            turns = [] if unit.road in ("Foundry", goal) else [dock("Foundry")]
-            path = [start, *turns, dock(goal)]
+            origin = route(unit.road, unit.offset, m.lengths)
+            target = route(goal, m.lengths.get(goal, 0), m.lengths)
+            if unit.road == goal:
+                path = [origin[-1], *target[len(origin)-1:]]
+            else:
+                path = [*reversed(origin), *target[1:]]
             line(c, BLACK, 5, *path, alpha=.7)
             c.save()
             c.set_dash([8, 5], -t*10)
             line(c, COLOURS[player.selected], 3, *path)
             c.restore()
+        stages = {"Hab": f.stage, "Mine": 4*(m.ore-f.ore)//m.ore}
+        running = {"Pump": not (f.purge or frozen), "Relay": not f.broken,
+                   "Mine": f.units["Dex"].job == "Excavate", "Foundry": f.feed > 0}
+        projects = {"Garden": f.garden, "Still": f.still} if colony else {}
+        for site, project in projects.items():
+            stages[site], running[site] = project.stage, project.active
         for site, (x, y) in SITES.items():
+            if not colony and site in PROJECTS:
+                continue
             c.save()
             c.translate(x, y)
-            stage = {"Hab": f.stage, "Mine": 4*(m.ore-f.ore)//m.ore}.get(site, 4)
-            active = {"Pump": not f.purge, "Relay": not f.broken,
-                      "Mine": f.units["Dex"].job == "Excavate", "Foundry": f.feed > 0}.get(site, True)
-            draw_site(c, site, stage, active, t)
+            draw_site(c, site, stages.get(site, 4), running.get(site, True), t)
+            if site in projects:
+                # The same banded mint cargo that Ada carries, awaiting a weld.
+                for n in range(projects[site].stock):
+                    rect(c, -57, 5-8*n, 20, 10, BLACK, 2)
+                    rect(c, -56, 6-8*n, 18, 8, MINT, 1)
+                    rect(c, -48, 6-8*n, 2, 8, BLACK, alpha=.5)
             if f.cell == site:
                 rect(c, 35, 5, 30, 17, BLACK, 3)
                 rect(c, 37, 7, 26*f.charge/20, 13, GOLD, 1)
@@ -168,10 +248,14 @@ class Basin:
         plaque(c, "Solar", f"SOLAR  {f.bank} PWR")
         plaque(c, "Hab", ["HAB  SURVEY", "HAB  PAD", "HAB  WALLS",
                           "HAB  SEALED", "HAB  ONLINE"][f.stage], MINT if f.opened != "-" else WHITE)
-        plaque(c, "Foundry", f"KILN  {f.kiln}/3" if f.feed else f"FOUNDRY  {f.panels} PANEL" + ("S" if f.panels != 1 else ""))
+        for site, project in projects.items():
+            project_plaque(c, site, project)
+        foundry = f"KILN  {f.kiln}/3" if f.feed else f"FOUNDRY  {f.panels} PANEL" + ("S" if f.panels != 1 else "")
+        plaque(c, "Foundry", foundry, dx=70 if colony else 0)
         plaque(c, "Relay", f"FAULT  {f.repair}m WORK" if f.broken else "RELAY  LIVE",
-               RED if f.broken else WHITE)
-        plaque(c, "Pump", f"PUMP  {f.power.upper()}", RED if f.purge else BLUE)
+               RED if f.broken else WHITE, dx=-29 if colony else 0, dy=126 if colony else 0)
+        plaque(c, "Pump", "PUMP  FROZEN" if frozen else f"PUMP  {f.power.upper()}",
+               RED if f.purge or frozen else BLUE)
         points = {}
         for name, unit in f.units.items():
             a, b = (position(s, name, m.lengths) for s in (prev, f))
@@ -179,7 +263,7 @@ class Basin:
             stride = sin(t*tau*1.5) if a != b else 0
             robot(c, x, y, name, unit, -1 if b[0] < a[0] else 1, stride, name == player.selected)
             points[name] = x, y
-            if unit.job in ("Build", "Repair"):
+            if unit.job in ("Build", "Repair", "Weld Garden", "Weld Still"):
                 for k in range(6):
                     q = (t*3 + k*.17) % 1
                     dx = 21*q*sin(13*k)
@@ -190,8 +274,10 @@ class Basin:
             alt = frames[f.t]
             a, b = (position(s, "Ada", m.lengths) for s in (frames[prev.t], alt))
             x, y = lerp(a, b, fraction)
-            if hypot(x-points["Ada"][0], y-points["Ada"][1]) > 40 or alt.cell != f.cell:
-                colour = BLUE if other == "Earth" else MINT
+            colour = BLUE if other == "Earth" else MINT
+            if colony:
+                compare_ada(c, x, y, other, colour, points)
+            elif hypot(x-points["Ada"][0], y-points["Ada"][1]) > 40 or alt.cell != f.cell:
                 rect(c, x-43, y-71, 86, 21, BLACK, 6, .9)
                 label(c, x, y-56, other+" · B1", 13, colour, True, "centre")
                 line(c, colour, 2, (x, y-50), (x, y-21))

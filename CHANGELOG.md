@@ -5,6 +5,9 @@
 - [Red Relay](docs/runs/red-relay.md) follows four workers through a feeder
   failure and a landing attempt. Run it in a window or compare the same two
   crews from the terminal.
+- [The second shift](docs/runs/second-shift.md) picks up after landing.
+  Try building the garden first, cut the radio link and see how long it
+  takes Earth to find out the pump has frozen.
 - In the earlier grid experiments, a telemetry change due between two
   workers now stops the batch so the second worker gets a fresh decision.
 - A completion for one destination could previously authorise a move to

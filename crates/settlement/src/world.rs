@@ -1,6 +1,8 @@
 //! Integer mission quantities. One interval is one simulated minute.
+use crate::colony::{Colony, Plan, Shift, CLOSE};
 use crate::control::Packet;
 
+pub const LANDING_LAG: u16 = 9;
 pub const ARRIVAL: u16 = 128;
 pub const END: u16 = 152;
 pub const TARGET: u16 = 98;
@@ -18,6 +20,8 @@ pub enum Site {
     Pump,
     Relay,
     Solar,
+    Garden,
+    Still,
 }
 
 impl Site {
@@ -26,7 +30,8 @@ impl Site {
             Self::Foundry => 0,
             Self::Mine | Self::Solar => 9,
             Self::Hab => 16,
-            Self::Pump => 7,
+            Self::Pump | Self::Garden => 7,
+            Self::Still => 12,
             Self::Relay => 8,
         }
     }
@@ -122,10 +127,14 @@ pub enum Input {
     Echo,
     Service(Unit, bool),
     Send(Priority),
+    Plan(Plan),
+    Freeze(bool),
+    Radio(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Experiment {
+    pub colony: Option<Shift>,
     pub lag: u16,
     pub reserve: u16,
     pub repair: u16,
@@ -135,7 +144,8 @@ pub struct Experiment {
 impl Default for Experiment {
     fn default() -> Self {
         Self {
-            lag: 9,
+            colony: None,
+            lag: LANDING_LAG,
             reserve: 24,
             repair: 12,
             inputs: vec![(7, Input::Fault)],
@@ -144,9 +154,27 @@ impl Default for Experiment {
 }
 
 impl Experiment {
+    pub fn end(&self) -> u16 {
+        if self.colony.is_some() {
+            CLOSE
+        } else {
+            END
+        }
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.lag > 20 || self.reserve > 48 || !(1..=32).contains(&self.repair) {
             return Err("lag 0..20, reserve 0..48, repair 1..32");
+        }
+        if let Some(shift) = self.colony {
+            return shift.validate(self);
+        }
+        if self
+            .inputs
+            .iter()
+            .any(|(_, i)| matches!(i, Input::Plan(_) | Input::Radio(_) | Input::Freeze(_)))
+        {
+            return Err("colony inputs need --colony");
         }
         if self.inputs.contains(&(1, Input::Echo)) {
             return Err("echo needs a previous interval");
@@ -191,6 +219,7 @@ pub struct World {
     pub hab_open: Option<u16>,
     pub trip: Option<u16>,
     pub landed: Option<bool>,
+    pub colony: Option<Colony>,
     pub mail: Vec<Packet>,
 }
 
@@ -226,6 +255,7 @@ impl World {
             hab_open: None,
             trip: None,
             landed: None,
+            colony: None,
             mail: vec![],
         }
     }

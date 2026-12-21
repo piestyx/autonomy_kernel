@@ -6,7 +6,8 @@ the crew that waited for Earth, you’ll see the water level go past the
 
 They get one chance to land, at T128. As well as the water, they need
 a commissioned habitat, a working feeder and a primed pump. Each tick
-is a minute. The run ends at T152.
+is a minute. The landing trial ends at T152. [The second shift](second-shift.md)
+picks up there with a garden to build and people to keep supplied.
 
 ## Launch
 

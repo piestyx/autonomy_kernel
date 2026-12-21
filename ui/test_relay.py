@@ -7,7 +7,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib
 from console import Console, WIDTH, HEIGHT
-from mission import Player, BRANCHES, PRESETS, Settings
+from mission import Player, BRANCHES, PRESETS, Settings, SHIFTS
 
 
 class PlaybackTests(unittest.TestCase):
@@ -56,6 +56,66 @@ class PlaybackTests(unittest.TestCase):
             ui.draw(cairo.Context(surface))
             self.assertIsNone(ui.hit(63, 680))
             setattr(p, panel, False)
+
+
+class ShiftTests(unittest.TestCase):
+    def test_presets_replay_to_the_forecast_and_keep_the_landing_out_of_the_timeline(self):
+        surface = cairo.ImageSurface(cairo.FORMAT_RGB24, WIDTH, HEIGHT)
+        ui = Console(Player(Settings(colony=True)))
+        for _, _, args in SHIFTS:
+            ui.p = p = Player(Settings(colony=True, **args))
+            self.assertEqual((ui.seek_time(0), ui.seek_time(WIDTH)), (152, 392))
+            self.assertEqual(p.now.t, 152)
+            for branch in BRANCHES:
+                p.select(branch)
+                for minute in (0, 180, 195, 205.5, 216, 241, 300, 352, 392):
+                    p.time = max(p.mission.start, minute)
+                    p.delayed = minute > 195
+                    ui.draw(cairo.Context(surface))
+                    self.assertEqual(ui.hit(885, 100), ("rehearse",))
+                    self.assertEqual(ui.hit(1162, 87), ("telemetry", True))
+                f = p.now
+                self.assertEqual(p.mission.trials[branch, p.settings.lag],
+                                 (f.food >= p.mission.goal and not f.ration and
+                                  f.garden.stage == f.still.stage == 3, str(f.food), str(f.ration)))
+            p.seek(0)
+            self.assertEqual(p.now.t, 152)
+            p.seek(392)
+            p.play()
+            self.assertEqual(p.now.t, 152)
+        for panel in ("help", "trials", "rehearsal"):
+            setattr(p, panel, True)
+            ui.draw(cairo.Context(surface))
+            self.assertIsNone(ui.hit(63, 680))
+            setattr(p, panel, False)
+
+    def test_clicking_a_rehearsal_cell_runs_the_same_schedule(self):
+        p = Player(Settings(colony=True, inputs=[(210, "-kit"), (223, "+kit")]))
+        self.assertEqual(len(p.mission.cases), 5)
+        for freeze, choices in p.mission.cases.items():
+            for early in (False, True):
+                case = p.try_case(freeze, "Earth", early)
+                self.assertEqual(case.branch, "Earth")
+                for who in BRANCHES:
+                    self.assertEqual(case.mission.trials[who, p.settings.lag], choices[who, early])
+        self.assertEqual(len(p.settings.inputs), 2)
+
+    def test_hq_can_only_use_a_revision_it_has_received(self):
+        p = Player(Settings(colony=True))
+        original = p.mission
+        p.seek(225)
+        self.assertEqual((p.now.seen, p.now.known, p.now.revision), (180, 0, 1))
+        self.assertFalse(p.frames[p.now.seen].frozen)
+        self.assertTrue(p.now.frozen)
+        p.intervene("garden")
+        self.assertEqual(p.settings.inputs, [(226, "garden/0/256")])
+        for who in BRANCHES:
+            self.assertEqual(p.mission.frames[who][:226], original.frames[who][:226])
+        p.undo()
+        self.assertEqual(p.mission.fingerprints, original.fingerprints)
+        p.seek(254)
+        p.intervene("garden")
+        self.assertEqual(p.settings.inputs, [(255, "garden/1/285")])
 
 
 @unittest.skipUnless(Gtk.init_check()[0], "no desktop display")
@@ -112,6 +172,29 @@ class DesktopTests(unittest.TestCase):
             click(1042, 31)
             self.assertTrue(window.view.p.playing)
             self.assertEqual(window.view.p.now.t, 0)
+            click(870, 35)
+            p = window.view.p
+            p.seek(225)
+            click(1150, 87)
+            self.assertTrue(p.delayed)
+            self.assertEqual(p.now.seen, 180)
+            click(1280, 453)
+            self.assertEqual(p.settings.inputs[-1], (226, "still/0/256"))
+            click(1295, 695)
+            self.assertFalse(p.settings.inputs)
+            click(885, 100)
+            self.assertTrue(p.rehearsal)
+            click(1030, 511)
+            p = window.view.p
+            self.assertEqual((p.branch, p.settings.freeze, p.settings.inputs),
+                             ("Earth", 195, [(153, "still/0/183")]))
+            self.assertEqual(p.frames[-1].ration, 0)
+            click(1197, 648)
+            self.assertFalse(p.settings.adviser)
+            click(1310, 558)
+            self.assertEqual(p.settings.freeze, 0)
+            click(870, 35)
+            self.assertFalse(window.view.p.settings.colony)
         finally:
             GLib.source_remove(window.timer)
             window.hide()

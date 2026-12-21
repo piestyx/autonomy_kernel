@@ -13,7 +13,11 @@ language model the job of organising the work. I’m rather more interested
 in what the robots do when the model gets something wrong, or nobody
 answers them at all.
 
-I’ve started with four robots, a foundry and a very small building site.
+There are four robots. Dex mines the ore and feeds the foundry, Ada
+carries supplies, Kit does the welding and Sol gets things working.
+Take Dex out of service for a bit. It’s quite a while before Kit
+runs out of things to do. Then you notice the walls have stopped
+going up.
 
 ## Have a go
 
@@ -31,6 +35,10 @@ the feeder goes at minute seven. **Tab** lets you look at the same moment
 with the crew that waits for instructions. You can drag the clock back if
 you miss it.
 
+Both crews start with the same supplies and the same fault. Both
+can shut the pump down to protect it. Only one can decide to borrow
+the habitat’s battery before Earth gets back to them.
+
 Try a **two-minute** delay each way. Then give the signal one more minute.
 Watch how far Ada walks while the message is travelling.
 
@@ -38,15 +46,40 @@ Once you’ve seen what happens, pick **Trials → The cost of caution**.
 This time I’d keep an eye on Kit, the builder. How much is it worth
 keeping the pump running if you haven’t got a roof?
 
+## Once they’ve landed
+
+Pick **Second shift** or run `./ui/relay.py --colony`. The crew have
+enough material for a garden and a water recovery plant. Which would
+you build first?
+
+Switch the water gauge from **Mars** to **HQ** when the radio goes
+quiet. At minute 225, the last reading on Earth is 45 minutes old.
+It says the pump’s working. It’s been frozen for half an hour.
+
+With the default settings, the crew who waited for Earth grew more food. They
+also spent 52 minutes on water rations. Click **Plan ahead** to try
+asking for the water recovery plant straight away. Have a look at
+what that costs if the pump never freezes.
+
+[The second shift](docs/runs/second-shift.md) includes the report I’d
+give a language model and a couple of orders to try.
+
 ## Without the window
 
 Rust runs the whole experiment. The first command gives you the sequence
 of events. The second tries every one-way delay from zero to twenty minutes.
+The last one shows what Earth knows partway through the second shift.
 
 ```bash
 cargo run -q -p settlement -- --trace
 cargo run -q -p settlement -- --sweep
+cargo run -q -p settlement -- --colony --brief 225
 ```
+
+You can rewind, change an order and play the same few minutes again.
+Rust checks each worker’s reply against the job it was given and replays
+the run before the window shows it. Speeding up the clock won’t change
+which crew makes it.
 
 The crew use simple rules. There’s no model running here and the robots
 and radio link are simulated. I’ve made up the quantities and timings so

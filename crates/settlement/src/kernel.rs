@@ -1,5 +1,6 @@
 //! Each event is an entire interval, including the exogenous inputs and four
 //! worker replies. Replay consumes those replies without running the workers.
+use crate::colony::Colony;
 use crate::control::{Authority, Channel, Notes};
 use crate::worker::{simulate, Receipt};
 use crate::world::*;
@@ -33,6 +34,10 @@ impl World {
                     "Foundry fired one panel for 12 power.".into(),
                 ));
             }
+        }
+        if let Some(c) = &mut self.colony {
+            c.operate(self.t, &mut self.bank, &mut self.water, notes);
+            return;
         }
         if self.broken && self.purge == 0 {
             if self.cell_at == Some(Site::Pump) && self.charge > 0 {
@@ -79,13 +84,20 @@ impl World {
 
     fn reduce(
         &mut self,
-        lag: u16,
+        config: &Experiment,
         authority: Authority,
         inputs: Vec<Input>,
         recorded: Option<[Receipt; 4]>,
         previous: Option<&Event>,
     ) -> Event {
         let mut notes = vec![];
+        // Give both controllers exactly the same successful landing, including
+        // stores, charge, positions and outstanding messages.
+        let (lag, authority) = if config.colony.is_some() && self.t < END {
+            (LANDING_LAG, Authority::Local)
+        } else {
+            (config.lag, authority)
+        };
         self.begin(lag, authority, &inputs, &mut notes);
         // Freeze dispatches together, then recheck each against current stock
         // in stable crew order. A refusal takes a slot, never another minute.
@@ -101,7 +113,14 @@ impl World {
             }
         }
         self.plant(&mut notes);
-        self.report(lag, &mut notes);
+        if let Some(c) = &mut self.colony {
+            c.report(self.t, lag, self.water, &mut notes);
+        } else {
+            self.report(lag, &mut notes);
+            if let Some(shift) = config.colony.filter(|_| self.t == END) {
+                self.colony = Some(Colony::new(shift.adviser));
+            }
+        }
         Event {
             t: self.t,
             inputs,
@@ -112,11 +131,15 @@ impl World {
 }
 
 fn due(config: &Experiment, minute: u16) -> Vec<Input> {
-    config
+    let mut inputs: Vec<_> = config
         .inputs
         .iter()
         .filter_map(|&(t, i)| (t == minute).then_some(i))
-        .collect()
+        .collect();
+    if let Some(shift) = config.colony {
+        shift.incidents(minute, &mut inputs);
+    }
+    inputs
 }
 
 pub fn replay(
@@ -128,11 +151,11 @@ pub fn replay(
     let mut w = World::start(config);
     let mut frames = vec![w.clone()];
     for (index, event) in events.iter().enumerate() {
-        if w.t == END || event.t != w.t + 1 || event.inputs != due(config, event.t) {
+        if w.t == config.end() || event.t != w.t + 1 || event.inputs != due(config, event.t) {
             return Err("wrong event minute or exogenous inputs");
         }
         let actual = w.reduce(
-            config.lag,
+            config,
             authority,
             event.inputs.clone(),
             Some(event.results),
@@ -149,9 +172,9 @@ pub fn replay(
 pub fn run(config: &Experiment, authority: Authority) -> Result<Run, &'static str> {
     config.validate()?;
     let mut w = World::start(config);
-    let mut events = Vec::with_capacity(END as usize);
-    for t in 1..=END {
-        events.push(w.reduce(config.lag, authority, due(config, t), None, events.last()));
+    let mut events = Vec::with_capacity(config.end() as usize);
+    for t in 1..=config.end() {
+        events.push(w.reduce(config, authority, due(config, t), None, events.last()));
     }
     let frames = replay(config, authority, &events)?;
     if frames.last() != Some(&w) {

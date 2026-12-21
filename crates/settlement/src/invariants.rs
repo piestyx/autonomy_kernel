@@ -180,18 +180,21 @@ fn clock_positions_and_stocks_balance_even_when_the_crew_stops() {
     let mut cases = vec![
         Experiment::default(),
         Experiment {
+            colony: None,
             lag: 0,
             reserve: 0,
             repair: 1,
             inputs: vec![(1, Input::Fault), (5, Input::Send(Priority::Shelter))],
         },
         Experiment {
+            colony: None,
             lag: 20,
             reserve: 48,
             repair: 32,
             inputs: vec![(END, Input::Fault)],
         },
         Experiment {
+            colony: None,
             lag: 2,
             reserve: 26,
             repair: 32,

@@ -7,13 +7,13 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
 from console import Console, WIDTH, HEIGHT
-from mission import Player, PRESETS, Settings
+from mission import Player, Settings
 
 
 class Window(Gtk.Window):
-    def __init__(self):
+    def __init__(self, colony=False):
         super().__init__(title="Red Relay   /   Kestrel Basin")
-        self.view = Console(Player())
+        self.view = Console(Player(Settings(colony=colony)))
         self.drag = False
         self.set_default_size(WIDTH, HEIGHT)
         self.set_size_request(900, 570)
@@ -71,7 +71,7 @@ class Window(Gtk.Window):
                 self.act(*self.view.hover)
 
     def scroll(self, widget, e):
-        if not (self.view.p.help or self.view.p.trials):
+        if not (self.view.p.help or self.view.p.trials or self.view.p.rehearsal):
             self.act("older" if e.direction == Gdk.ScrollDirection.UP else "newer")
 
     def key(self, widget, e):
@@ -88,16 +88,27 @@ class Window(Gtk.Window):
         if p.help:
             if action in ("escape", "help"):
                 p.help = False
+        elif p.rehearsal:
+            if action == "case":
+                self.view.p = p.try_case(*args)
+            elif action in ("rehearse", "escape"):
+                p.rehearsal = False
         elif p.trials:
             if action == "preset":
-                settings = Settings(**PRESETS[args[0]][2])
+                settings = Settings(colony=p.settings.colony, **p.presets[args[0]][2])
                 self.view.p = Player(settings)
             elif action in ("trials", "escape"):
                 p.trials = False
+        elif action == "rehearse":
+            p.rehearsal, p.playing = True, False
+        elif action == "mode":
+            self.view.p = Player(Settings(colony=not p.settings.colony))
         elif action == "trials":
             p.trials, p.playing = True, False
         elif action == "help":
             p.help, p.playing = True, False
+        elif action == "telemetry":
+            p.delayed = args[0]
         elif action == "compare":
             p.compare = not p.compare
         elif action == "play":
@@ -130,7 +141,7 @@ class Window(Gtk.Window):
         elif action == "undo":
             p.undo()
         elif action in ("older", "newer"):
-            count = sum(len(f.notes) for f in p.frames[:p.now.t+1])
+            count = sum(len(f.notes) for f in p.frames[p.mission.start:p.now.t+1])
             p.scroll = max(0, min(count-1, p.scroll + (1 if action == "older" else -1)))
             p.playing = False
         self.view.hover = None
@@ -140,6 +151,8 @@ class Window(Gtk.Window):
 if __name__ == "__main__":
     if not Gtk.init_check()[0]:
         sys.exit("No GTK display. For a headless run use cargo run -q -p settlement -- --trace")
-    window = Window()
+    if sys.argv[1:] not in ([], ["--colony"]):
+        sys.exit("Usage: ./ui/relay.py [--colony]")
+    window = Window(colony="--colony" in sys.argv)
     window.show_all()
     Gtk.main()

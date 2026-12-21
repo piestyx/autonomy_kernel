@@ -233,6 +233,7 @@ fn invalid_experiments_never_enter_reducer() {
 fn a_recovered_specialist_can_cancel_an_unnecessary_detour() {
     for lag in [0, 1, 2] {
         let config = Experiment {
+            colony: None,
             lag,
             reserve: 40,
             repair: 3,
