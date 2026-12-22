@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
 from console import Console, WIDTH, HEIGHT
 from mission import Player, Settings
-from tour import CASES, RESCUES, Schedule, TourPlayer, with_plan
+from tour import CASES, RESCUES, DISPATCH_CASES, dispatch_schedule, Schedule, TourPlayer, with_plan
 from tour_view import TourView
 
 
@@ -88,7 +88,7 @@ class Window(Gtk.Window):
     def key(self, widget, e):
         action = {"space":"play", "Left":"prev", "Right":"next", "Tab":"switch",
                   "r":"rerun", "question":"help", "h":"help", "Home":"start",
-                  "End":"end", "Escape":"escape", "j":"journal", "p":"plans", "l":"lifeline"}.get(Gdk.keyval_name(e.keyval))
+                  "End":"end", "Escape":"escape", "j":"journal", "p":"plans", "l":"lifeline", "d":"dispatch"}.get(Gdk.keyval_name(e.keyval))
         if action:
             self.act(action)
             return True
@@ -100,6 +100,20 @@ class Window(Gtk.Window):
         if p.help:
             if action in ("escape", "help"):
                 p.help = False
+        elif tour and p.dispatch is not None:
+            if action in ("escape", "dispatch"):
+                p.dispatch = None
+            elif action == "lifeline":
+                p.dispatch, p.lifeline = None, True
+            elif action == "compare_dispatch":
+                p.compare_dispatch(args[0])
+            elif action == "play_dispatch":
+                self.view.p = p.play_dispatch(*args)
+            elif action == "order":
+                p.intervene(args[0])
+                p.dispatch = None
+            elif action in ("branch", "switch"):
+                p.select(args[0] if args else ("Local" if p.branch == "Earth" else "Earth"))
         elif tour and p.rescue_trials is not None:
             if action in ("escape", "rescue_trials"):
                 p.rescue_trials = None
@@ -107,6 +121,9 @@ class Window(Gtk.Window):
                 p.rehearse(args[0], rescue=True)
             elif action == "rescue_run":
                 self.view.p = p.play_rescue(*args)
+        elif tour and action == "dispatch" and p.journal is None and p.plans is None:
+            p.audit, p.lifeline = None, False
+            p.compare_dispatch(0 if p.settings.inputs else 1)
         elif tour and p.lifeline:
             if action in ("escape", "lifeline", "branch", "switch", "order", "jump"):
                 p.audit = None
@@ -251,6 +268,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--colony", action="store_true")
+    mode.add_argument("--dispatch", action="store_true", help="catch the last food delivery before a landing")
     mode.add_argument("--lifeline", action="store_true", help="watch a rescue go wrong on the workshop road")
     mode.add_argument("--rescue", action="store_true", help="watch Kit recover the first drill spare")
     mode.add_argument("--sols", type=int, choices=range(1, 15))
@@ -263,6 +281,8 @@ if __name__ == "__main__":
     if not Gtk.init_check()[0]:
         sys.exit("No GTK display. For a headless run use cargo run -q -p settlement -- --trace")
     settings = Schedule(sols=args.sols, inputs=args.at) if args.sols else None
+    if args.dispatch:
+        settings = dispatch_schedule(DISPATCH_CASES[1][2], "relay", "off")
     if args.lifeline:
         settings = deepcopy(RESCUES[3][2])
     if args.rescue:
@@ -273,10 +293,11 @@ if __name__ == "__main__":
         window = Window(colony=args.colony, schedule=settings)
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.returncode)
-    if args.lifeline:
+    if args.lifeline or args.dispatch:
+        case = DISPATCH_CASES[1] if args.dispatch else RESCUES[3]
         p = window.view.p
-        p.selected, p.speed = RESCUES[3][4], 1
-        p.seek(RESCUES[3][3])
+        p.selected, p.speed = case[4], 1
+        p.seek(case[3])
         p.play()
     if args.rescue:
         p = window.view.p

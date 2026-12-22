@@ -89,6 +89,15 @@ what they’d have to leave for later.
 Try [the leaking pump](docs/runs/lifeline.md). I thought I’d send
 the nearest robot. Then I saw what it would cost to charge it.
 
+## Would you leave Ada there?
+
+Run `./ui/relay.py --dispatch`. Ada’s broken down with six meals.
+Two more people are about to land. Dex can tow her home or take
+the food on to the quarters. Watch who goes back for her.
+
+Press **D** and try [Bad timing](docs/runs/dispatch.md). I managed
+to prevent every breakdown and still left the settlers short of water.
+
 ## Without the window
 
 Rust runs the whole experiment. The first command gives you the sequence

@@ -17,6 +17,9 @@
 - [Lifeline](docs/runs/lifeline.md) lets you strand a worker, compare
   a tow with a field restart and check the crew’s decision against
   what happened. Try `./ui/relay.py --lifeline` or press **L** in a long run.
+- [Dispatch](docs/runs/dispatch.md) lets robots take over a delivery when
+  the carrier breaks down. Run `./ui/relay.py --dispatch` or press **D**
+  in a long run. Try servicing worn drives and keeping power for the pump.
 - In the earlier grid experiments, a telemetry change due between two
   workers now stops the batch so the second worker gets a fresh decision.
 - A completion for one destination could previously authorise a move to

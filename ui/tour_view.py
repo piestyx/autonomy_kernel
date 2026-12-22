@@ -5,6 +5,7 @@ from frontier import Frontier
 from mission import BRANCHES
 from tour import CASES, PLANS, POLICIES, RESCUES
 from lifeline import draw_lifeline
+from dispatch import draw_dispatch
 from paint import (BLACK, BG, PANEL, LIFT, LINE, WHITE, PALE, SUB, MINT, GOLD,
                    RED, BLUE, dot, line, rect, label)
 
@@ -36,6 +37,8 @@ class TourView(Console):
         self.crew(c)
         if self.p.help:
             self.guide(c)
+        elif self.p.dispatch is not None:
+            draw_dispatch(self, c)
         elif self.p.rescue_trials is not None:
             self.rescues(c)
         elif self.p.lifeline:
@@ -58,7 +61,12 @@ class TourView(Console):
         label(c, 322, 514, f"{f.opens} of 6 sites online", 15, MINT, True)
         label(c, 322, 534, f"{f.fitted} panels fitted   /   {f.repairs} repairs", 13, PALE)
         op = f.recovery
-        if f.sos:
+        if f.freight and f.units[f.freight.carrier].online and not f.sortie:
+            load = f.freight
+            title, colour = f"{load.source}’s {load.load}   /   {load.carrier} to {load.site}".upper(), MINT
+            state = "SOS   " + ", ".join(f.sos) if f.sos else "Load in transit"
+            detail = f"{state}   ·   taken at T{load.since}   ·   L for decisions"
+        elif f.sos:
             flight = f.sortie
             title, colour = "SOS   /   " + ", ".join(f.sos).upper(), RED
             if flight:
@@ -71,6 +79,9 @@ class TourView(Console):
                 detail = "Waiting for clearance from Earth"
             else:
                 detail = f.assessment.reason if f.assessment else "Waiting for a helper"
+        elif f.wear and f.wear.bay != "-":
+            title, colour = f"FOUNDRY   /   {f.wear.bay.upper()} IN SERVICE", BLUE
+            detail = f"{f.wear.progress} of {f.wear.service} min   ·   {f.wear.completed} serviced   ·   D for wear"
         elif op and op.stage not in ("Idle", "Restored"):
             title = "DRILL RECOVERY   /   " + op.stage.upper()
             detail = {
@@ -211,7 +222,9 @@ class TourView(Console):
         p = self.p
         rect(c, 990, 237, 354, 149, PANEL, 8)
         label(c, 1006, 262, "FIELD NOTES", 13, PALE, True, mono=True)
-        self.button(c, 1196, 244, 132, 26, "Lifeline   L", ("lifeline",), bool(p.now.sos), GOLD, 13)
+        self.button(c, 1110, 244, 108, 26, "Dispatch  D", ("dispatch",),
+                    bool(p.now.freight or p.now.wear), MINT, 13)
+        self.button(c, 1224, 244, 104, 26, "Lifeline   L", ("lifeline",), bool(p.now.sos), GOLD, 13)
         events = p.mission.entries(p.branch, 0, p.now.t)
         if not events:
             label(c, 1006, 304, "Four settlers. Six building sites.", 16, WHITE, True)
@@ -337,7 +350,14 @@ class TourView(Console):
             label(c, 718, y+23, msg, 14, WHITE, limit=493)
         remaining = ", ".join(b.faults) if b.faults else "None"
         label(c, 548, 708, f"Outstanding faults   /   {remaining}", 15, RED if b.faults else PALE, True, limit=340)
-        if b.recovery and b.recovery.donor != "-":
+        if b.wear or b.transfers > a.transfers:
+            status = f"{b.transfers-a.transfers} transfers"
+            if b.wear:
+                done = b.wear.completed - (a.wear.completed if a.wear else 0)
+                failed = b.wear.failures - (a.wear.failures if a.wear else 0)
+                status += f"   ·   {done} services   ·   {failed} failures"
+            label(c, 1218, 708, status, 14, GOLD, True, "right", limit=318)
+        elif b.recovery and b.recovery.donor != "-":
             lost = b.recovery.missing - (a.recovery.missing if a.recovery else 0)
             if lost or b.recovery.stage not in ("Restored", "Idle"):
                 label(c, 1218, 708, f"{b.recovery.donor}   /   {b.recovery.stage}   ·   {lost}m missing this sol",
@@ -374,9 +394,9 @@ class TourView(Console):
             ("05    Bring people down",
              "At minute 800 two can land with stocked quarters, 100 water, 18 food,",
              "clear weather and no active faults. New arrivals consume supplies too."),
-            ("06    Recovery plans   /   P      ·      Lifeline   /   L",
+            ("06    Recovery   /   P      ·      Lifeline   /   L      ·      Dispatch   /   D",
              "P compares salvage and food training. L lets you strand a robot or review rescues.",
-             "Compare policies to replay a rescue with different orders. Changes affect both crews.")]):
+             "D compares moving cargo and rescuing the robot. You can enable drive wear there too.")]):
             y = 204+i*85
             label(c, 317, y, title, 16, GOLD, True)
             label(c, 317, y+24, a, 16, PALE)

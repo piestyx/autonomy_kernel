@@ -105,12 +105,14 @@ There’s one harness. If the helper breaks down as well, both robots
 stay where they stopped and the crew can reconsider both calls.
 
 [The controller](../../crates/settlement/src/campaign/triage.rs) tries
-a single trip on a copy of the current world. The copy runs the same
+each trip on a copy of the current world. The copy runs the same
 worker checks, charging, repairs, production, rationing and arrivals
 as the live run. It knows when the sun goes down. It keeps the current
 dust level and permissions, discards the radio queue and never sees
-the weather seed, future inputs or the end time. It can’t order another
-rescue inside a forecast.
+the weather seed, future inputs or the end time. Drive wear continues
+if enabled. After a handoff and delivery the forecast can try one
+more tow or restart within the original 160 minutes. The live crew
+choose again when the load arrives.
 
 The crew reconsider a wait every ten minutes. They review an outbound
 trip after 40 minutes. A new call, site failure, change in dust,
@@ -131,6 +133,31 @@ still checks the helper and casualty before each step.
 Checking an outcome advances the viewer and pins the original estimate
 beside the replay, including any later surprises. The separate
 `--rescues` comparison runs all three opening orders for both crews.
+
+### Passing a load
+
+[A handoff](../../crates/settlement/src/campaign/freight.rs) needs
+clearance for the current call, a suitable empty helper and an exact
+match on road and offset. One minute and one power move the load
+between racks in a single reducer step. The original owner stays
+on the manifest if the new carrier breaks down too.
+
+Dex needs a fitted rack to carry food. A repair spare needs a technician.
+Kit or Sol can finish a borrowed panel at the foundry. Any empty helper
+can carry ore or an uncommitted building panel. The reducer checks
+the destination and work still needed when each reply arrives. A load
+in transit survives a recall. A courier waiting for charge or larder
+space lets another rescue go ahead.
+
+[Drive wear](../../crates/settlement/src/campaign/wear.rs) follows
+accepted movement. Exhausting a drive opens the same call as a simulated
+breakdown. A rescue or a completed service resets it. Only one robot
+can use the bay. Losing the worker frees the bay and forfeits the
+work already paid for. The optional pump reserve limits routine
+recharging and kiln work. Repairs and life support can still spend it.
+
+[Dispatch](../runs/dispatch.md) compares complete runs for the operator.
+Neither the workers nor the adviser’s delayed report see the results.
 
 ## What the window knows
 
@@ -187,6 +214,7 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo run -q -p settlement -- --sweep
 cargo run -q -p settlement -- --colony --rehearse
 cargo run -q -p settlement -- --sols 1 --seed 33 --at 511:strand-kit --rescues
+cargo run -q -p settlement -- --sols 7 --seed 4 --at 1:wear --dispatch
 cargo run -q -p settlement -- --sols 7 --seed 7 --at 1:grow --at 3500:guard
 /usr/bin/python3 -m unittest discover -s ui -v
 (cd adapters/beam && mix format --check-formatted && mix test)

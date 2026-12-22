@@ -33,6 +33,8 @@ pub enum Action {
     GetRack,
     Train,
     Aid(crate::campaign::Aid),
+    Courier(crate::campaign::Courier),
+    ServiceDrive,
 }
 
 use Action::*;
@@ -41,6 +43,8 @@ impl Action {
     fn supported(self, unit: Unit) -> bool {
         match self {
             Aid(a) => a.victim != unit,
+            Courier(job) => job.carrier() == unit,
+            ServiceDrive => true,
             Wait(_) | Travel(_) | Recharge | TopUp(_) => true,
             Refill | Connect(Pump | Hab) | Recover => unit == Unit::Ada,
             Connect(_) => false,
@@ -69,9 +73,9 @@ impl Action {
 
     pub(crate) fn site(self) -> Option<Site> {
         match self {
-            Travel(_) | Wait(_) | Aid(_) => None,
+            Travel(_) | Wait(_) | Aid(_) | Courier(_) => None,
             Recharge | TopUp(_) | Refill | Unload | Collect | Fetch | Equip | Restock | Refit
-            | GetRack => Some(Foundry),
+            | GetRack | ServiceDrive => Some(Foundry),
             Train => Some(Workshop),
             Pack => Some(Garden),
             Deliver => Some(Quarters),
@@ -197,6 +201,9 @@ impl World {
             return Wait("Offline");
         }
         if let Some(campaign) = &self.campaign {
+            if let Some(job) = self.freight_job(unit) {
+                return job;
+            }
             return campaign.job(self, unit);
         }
         let job = match &self.colony {
@@ -298,6 +305,10 @@ impl World {
         if matches!(a, Wait(_)) {
             return Ok(a);
         }
+        if let Courier(job) = a {
+            self.check_freight(unit, expected.observation, job)?;
+            return Ok(a);
+        }
         if let Aid(aid) = a {
             self.check_aid(unit, expected.observation, aid)?;
             return Ok(a);
@@ -339,13 +350,13 @@ impl World {
         }
         let valid = match a {
             Drop(_) | Weld(_) | Start(_) | Pack | Deliver | Restock | Equip | Maintain(_)
-            | Unbolt(_) | Refit | GetRack | Train
+            | Unbolt(_) | Refit | GetRack | Train | ServiceDrive
                 if self.campaign.is_some() =>
             {
                 true
             }
             Pack | Deliver | Restock | Equip | Maintain(_) | Unbolt(_) | Refit | GetRack
-            | Train => false,
+            | Train | ServiceDrive => false,
             Travel(goal) => r.pos != Point::at(goal),
             TopUp(target) => {
                 self.colony.is_some()
@@ -386,7 +397,7 @@ impl World {
             Commission => self.stage == 3 && self.water >= 8 && self.cell_at == Some(Hab),
             Repair => r.load == Fuse && self.broken && self.repair_left > 0,
             Wait(_) => true,
-            Aid(_) => unreachable!(),
+            Aid(_) | Courier(_) => unreachable!(),
         };
         if matches!(a,TopUp(target) if target.saturating_sub(r.energy)>self.bank) {
             return Err(Block(
@@ -421,6 +432,10 @@ impl World {
         notes: &mut Notes,
     ) -> Result<(), Block> {
         let action = self.admit(request, receipt)?;
+        if let Courier(job) = action {
+            self.apply_freight(request, job, notes);
+            return Ok(());
+        }
         if let Aid(aid) = action {
             self.apply_aid(request.unit, aid, notes);
             return Ok(());
@@ -431,7 +446,7 @@ impl World {
         }
         match action {
             Wait(_) => (),
-            Aid(_) => unreachable!(),
+            Aid(_) | Courier(_) => unreachable!(),
             Travel(goal) => r.pos = r.pos.towards(goal),
             TopUp(target) => {
                 self.bank -= target - r.energy;
@@ -491,7 +506,7 @@ impl World {
                 notes.push((Channel::Crew, "Ada collected a panel.".into()));
             }
             Drop(_) | Weld(_) | Start(_) | Pack | Deliver | Restock | Equip | Maintain(_)
-            | Unbolt(_) | Refit | GetRack | Train
+            | Unbolt(_) | Refit | GetRack | Train | ServiceDrive
                 if self.campaign.is_some() =>
             {
                 self.campaign.as_mut().unwrap().apply(
@@ -503,7 +518,7 @@ impl World {
                 );
             }
             Pack | Deliver | Restock | Equip | Maintain(_) | Unbolt(_) | Refit | GetRack
-            | Train => {
+            | Train | ServiceDrive => {
                 unreachable!("admitted only in a campaign")
             }
             Drop(s) => {

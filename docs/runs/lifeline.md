@@ -95,6 +95,10 @@ maintenance decision. The crew leave Kit alone until `+kit`.
 Restoring a stranded robot yourself clears the call without counting
 it as a rescue.
 
+Press **D** to [try taking the load first](dispatch.md). Pick **Six
+meals** and compare how long Ada waits with how long the people at
+the quarters wait. You can switch on drive wear there too.
+
 ## A minute either way
 
 Send the same cancellation at T657. Give it eight minutes to get

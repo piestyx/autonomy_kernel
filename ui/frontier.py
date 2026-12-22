@@ -1,4 +1,5 @@
 """An overview of the expanded basin. Only the replay clock drives the art."""
+from dataclasses import replace
 from math import hypot, sin, tau
 
 import cairo
@@ -162,6 +163,12 @@ def building(c, site, frame, t):
     c.restore()
 
 
+def flagged(frame):
+    wear = getattr(frame, "wear", None)
+    return bool(getattr(frame, "sos", ()) or getattr(frame, "freight", None)
+                or wear and (wear.bay in frame.units or max(wear.used.values()) >= wear.due))
+
+
 def badge(c, site, frame, t, points):
     x, y = SITES[site]
     text, colour = site.upper(), WHITE
@@ -203,9 +210,14 @@ def badge(c, site, frame, t, points):
             text, colour = "MINE  REPAIR", CARGO["Fuse"]
     w = 16+len(text)*7.2
     # Leave room for a worker crossing the site sign, including an SOS flag.
-    top = 73 if getattr(frame, "sos", ()) else 48
+    top = 73 if flagged(frame) else 48
     shift = 95 if site == "Foundry" else 80
-    for dx, dy in ((0, -74), (0, 44), (-shift, -74), (shift, -74), (0, -98)):
+    slots = ((0, -74), (0, 44), (-shift, -74), (shift, -74), (0, -98))
+    freight = getattr(frame, "freight", None)
+    if freight or getattr(frame, "wear", None) or getattr(frame, "policy", None) in ("Relay", "Cargo"):
+        # Loading pairs and the service bay can occupy the central apron at once.
+        slots += ((0, -122), (shift, 44), (-shift, 44), (-shift, -110), (shift, -110))
+    for dx, dy in slots:
         if (w/2 < x+dx < 960-w/2 and y+dy > 11
                 and all(abs(x+dx-a) > w/2+19 or not b-top < y+dy < b+34 for a, b in points.values())):
             x, y = x+dx, y+dy
@@ -214,6 +226,8 @@ def badge(c, site, frame, t, points):
         y -= 74
     rect(c, x-w/2, y-10, w, 21, BLACK, 5, .9)
     label(c, x, y+5, text, 12, colour, True, "centre", True)
+    if freight and freight.site == site and frame.units[freight.carrier].online:
+        rect(c, x-w/2+4, y+8, w-8, 3, CARGO[freight.load], 2)
     if work and op.need:
         rect(c, x-w/2+4, y+8, (w-8)*op.progress/op.need, 3, colour)
 
@@ -228,9 +242,29 @@ def free_lane(x, y, points, width=37, height=84):
                key=lambda u: abs(u-x))
 
 
+def exchange(frame, frames):
+    """Find the previous holder, even if a relief carrier also broke down."""
+    freight = getattr(frame, "freight", None)
+    if freight and frame.t and frames:
+        prev = frames[frame.t-1]
+        name = freight.carrier
+        unit = frame.units[name]
+        holder = prev.freight.carrier if prev.freight else freight.source
+        other = prev.units[holder]
+        if (unit.load == other.load == freight.load and prev.units[name].load == "Empty"
+                and frame.units[holder].load == "Empty"
+                and (other.road, other.offset) == (unit.road, unit.offset)):
+            return holder, name
+    return ()
+
+
 def rescue_lanes(frame, frames):
     """Reserve adjoining lanes when a helper reaches the casualty."""
     call = getattr(frame, "sortie", None)
+    pair = exchange(frame, frames)
+    if pair:
+        road = frame.units[pair[0]].road
+        return pair, -1 if DOCK[road][0] > HUB[0] else 1
     if not call:
         return (), 0
     a, b = frame.units[call.victim], frame.units[call.helper]
@@ -261,6 +295,7 @@ def positions(frame, lengths, frames=None):
         berths = {"Kit": -20, "Sol": -95} if west else {"Kit": 56, "Sol": -20}
     first, side = rescue_lanes(frame, frames)
     sos = getattr(frame, "sos", ())
+    flags = flagged(frame)
     points = {}
     order = sorted((n for n in frame.units if n not in first), key=travelling)
     for name in (*first, *order):
@@ -288,7 +323,7 @@ def positions(frame, lengths, frames=None):
                 x = points[first[0]][0]-38*side
         # Include the nameplate in the handoff clearance.
         width, height = (36, 58) if on_apron else (37, 22)
-        points[name] = (free_lane(x, y, points, width, 84 if sos else height), y)
+        points[name] = (free_lane(x, y, points, width, 84 if flags else height), y)
     return points
 
 
@@ -311,7 +346,8 @@ def lifeline(c, f, points, t):
         c.save()
         line(c, BLACK, 6, *path, alpha=.85)
         c.set_dash([10, 5], -t*12)
-        line(c, MINT, 3, *path)
+        colour = CARGO.get(victim.load, MINT) if call.method == "Relay" else MINT
+        line(c, colour, 3, *path)
         c.restore()
 
     if call.phase == "Outbound":
@@ -339,7 +375,50 @@ def lifeline(c, f, points, t):
             dot(c, mid[0]+u*14*sin(i*4), mid[1]+6-55*u*(1-u), 2-u, WHITE if i%2 else GOLD)
 
 
-def emergency_flags(c, f, points, t):
+def lift(c, pair, points, load, progress):
+    """The two grippers support one case throughout the load transfer."""
+    (ax, ay), (bx, by) = (points[n] for n in pair)
+    side = 1 if bx > ax else -1
+    x, y = lerp((ax+12*side, ay-16), (bx-12*side, by-16), progress)
+    y -= 9*sin(tau*progress/2)
+    halo(c, x, y, 24, 24, CARGO[load], .72)
+    for px, py, dx in ((ax, ay, side), (bx, by, -side)):
+        grip = (x-5*dx, y+5)
+        arm = ((px+4*dx, py-20), ((px+x)/2, py-12), grip)
+        line(c, BLACK, 6, *arm)
+        line(c, WHITE, 3, *arm)
+    rect(c, x-8, y-7, 16, 14, BLACK, 2)
+    rect(c, x-6, y-5, 12, 10, CARGO[load], 1)
+    if load == "Salvage":
+        for dx in (-6, 0):
+            line(c, BLACK, 2.5, (x+dx, y+4), (x+dx+6, y-4))
+    else:
+        rect(c, x-1, y-5, 2, 10, BLACK, alpha=.55)
+    line(c, WHITE, 1.5, (x-5, y-4), (x+4, y-4))
+
+
+def service(c, x, y, wear, stroke):
+    # Jack under the chassis, with a pivoting spanner on the drive.
+    rect(c, x-16, y, 32, 6, BLACK, 2)
+    for i in range(4):
+        a = x-14+7*i
+        line(c, GOLD, 3, (a, y+5), (a+4, y+1))
+    c.save()
+    c.translate(x+5, y-10)
+    c.rotate(-.68+.47*sin(5*stroke))
+    for col, width in ((BLACK, 6), (BLUE, 3)):
+        line(c, col, width, (0, 0), (12, 0))
+        line(c, col, width, (16, -4), (12, -4), (10, 0), (12, 4), (16, 4))
+    dot(c, 0, 0, 3, BLACK)
+    dot(c, 0, 0, 1.7, WHITE)
+    c.restore()
+    rect(c, x-18, y-60, 36, 18, BLACK, 5)
+    label(c, x, y-48, f"{wear.progress}/{wear.service}", 11, BLUE, True, "centre", True)
+    rect(c, x-15, y-42, 30*wear.progress/wear.service, 3, BLUE)
+
+
+def emergency_flags(c, player, points, pair):
+    f, t = player.now, player.time
     call = getattr(f, "sortie", None)
     for name in getattr(f, "sos", ()):
         x, y = points[name]
@@ -350,15 +429,67 @@ def emergency_flags(c, f, points, t):
     if call:
         x, y = points[call.helper]
         title = {"Outbound": "AID", "Coupled": "TOW", "Jump": "JUMP", "Bench": "FIX"}[call.phase]
+        colour = MINT
+        if call.method == "Relay":
+            title = "LIFT"
+            colour = CARGO.get(f.units[call.victim].load, MINT)
         rect(c, x-18, y-60, 36, 18, BLACK, 5)
-        label(c, x, y-47, title, 13, MINT, True, "centre", True)
+        label(c, x, y-47, title, 13, colour, True, "centre", True)
         if call.phase in ("Jump", "Bench"):
             steps = 4 if call.phase == "Jump" else 3
             rect(c, x-15, y-42, 30*call.work/steps, 3, MINT)
+    freight, wear = getattr(f, "freight", None), getattr(f, "wear", None)
+    for name, (x, y) in points.items():
+        if not f.units[name].online or (call and name == call.helper):
+            continue
+        if freight and freight.carrier == name:
+            title = "PASS" if pair else {"Salvage": "PART"}.get(freight.load, freight.load.upper())
+            rect(c, x-18, y-60, 36, 18, BLACK, 5)
+            label(c, x, y-47, title, 11, CARGO[freight.load], True, "centre", True)
+        elif wear and name == wear.bay:
+            prev = player.frames[f.t-1].wear
+            stroke = wear.progress if prev and prev.progress == wear.progress else wear.progress+t-f.t
+            service(c, x, y, wear, stroke)
+        elif wear and wear.used[name] >= wear.due:
+            left = max(0, wear.limit-wear.used[name])/(wear.limit-wear.due)
+            rect(c, x-18, y-60, 36, 18, BLACK, 5)
+            label(c, x, y-47, "DUE", 13, GOLD, True, "centre", True)
+            rect(c, x-15, y-42, 30*left, 3, GOLD)
+
+
+def cargo_track(c, start, end, load, t):
+    dx, dy = end[0]-start[0], end[1]-start[1]
+    length = hypot(dx, dy)
+    if length < 24:
+        return False
+    x, y = dx/length, dy/length
+    line(c, BLACK, 7, start, end, alpha=.7)
+    line(c, CARGO[load], 3, start, end)
+    for step in range(20, int(length)-8, 38):
+        distance = step + (t*12) % 38
+        if distance > length-5:
+            break
+        a, b = lerp(start, end, distance/length)
+        arrow = ((a-6*x-5*y, b-6*y+5*x), (a, b), (a-6*x+5*y, b-6*y-5*x))
+        line(c, BLACK, 5, *arrow)
+        line(c, CARGO[load], 2.5, *arrow)
+    return True
 
 
 def handoff(c, frame, points, t):
-    """Trace only the moving part. A stopped carrier keeps the load in place."""
+    """Trace only the moving part. Follow the current leg if it needs a charge."""
+    freight = getattr(frame, "freight", None)
+    if freight:
+        name = freight.carrier
+        carrier = frame.units[name]
+        if carrier.online and carrier.job.startswith("To "):
+            start, target = points[name], carrier.job[3:]
+            if carrier.road not in ("Foundry", target) and target != "Foundry":
+                cargo_track(c, start, HUB, freight.load, t)
+                start = HUB
+            cargo_track(c, start, DOCK[target], freight.load, t)
+            return name
+        return None
     op = getattr(frame, "recovery", None)
     if not op:
         return None
@@ -368,25 +499,8 @@ def handoff(c, frame, points, t):
         return None
     load, target = leg
     for name, unit in frame.units.items():
-        if unit.load != load or not unit.online or unit.job != "To " + target:
-            continue
-        start, end = points[name], DOCK[target]
-        dx, dy = end[0]-start[0], end[1]-start[1]
-        length = hypot(dx, dy)
-        if length < 24:
-            return None
-        x, y = dx/length, dy/length
-        line(c, BLACK, 7, start, end, alpha=.7)
-        line(c, CARGO[load], 3, start, end)
-        for step in range(20, int(length)-8, 38):
-            distance = step + (t*12) % 38
-            if distance > length-5:
-                break
-            a, b = lerp(start, end, distance/length)
-            arrow = ((a-6*x-5*y, b-6*y+5*x), (a, b), (a-6*x+5*y, b-6*y-5*x))
-            line(c, BLACK, 5, *arrow)
-            line(c, CARGO[load], 2.5, *arrow)
-        return name
+        if unit.load == load and unit.online and unit.job == "To " + target:
+            return name if cargo_track(c, points[name], DOCK[target], load, t) else None
     return None
 
 
@@ -394,11 +508,11 @@ def motion(player):
     f, t, lengths = player.now, player.time, player.mission.lengths
     prev = player.frames[max(0, f.t-1)]
     before, after = (positions(frame, lengths, player.frames) for frame in (prev, f))
-    rescue = getattr(f, "sos", ()) or getattr(prev, "sos", ())
+    flags = flagged(f) or flagged(prev)
     points = {}
-    for name in (after if rescue else f.units):
+    for name in (after if flags else f.units):
         x, y = lerp(before[name], after[name], t-f.t+1)
-        if rescue:
+        if flags:
             # A change of berth at the same road offset isn't a walk.
             a, b = prev.units[name], f.units[name]
             if (a.road, a.offset) == (b.road, b.offset):
@@ -416,6 +530,7 @@ def crew(c, player):
     unit = f.units[player.selected]
     carrier = handoff(c, f, points, t)
     call = getattr(f, "sortie", None)
+    pair = exchange(f, player.frames)
     if unit.job.startswith("To ") and player.selected != carrier:
         target = unit.job[3:]
         via = [HUB] if unit.road not in ("Foundry", target) and target != "Foundry" else []
@@ -441,12 +556,20 @@ def crew(c, player):
             direction = -1 if points[call.helper][0] > x else 1
         if call and name == call.helper and call.phase != "Coupled" and unit.job != "Home":
             direction = 1 if points[call.victim][0] > x else -1
+        if call and call.method == "Relay" and name == call.victim:
+            direction = 1 if points[call.helper][0] > x else -1
+        if name in pair:
+            other = pair[1] if name == pair[0] else pair[0]
+            direction = 1 if points[other][0] > x else -1
+            unit = replace(unit, load="Empty")
         robot(c, x, y, name, unit, direction, stride, name == player.selected)
         if unit.online and unit.job.partition(" ")[0] in ("Weld", "Repair", "Start", "Unbolt", "Refit"):
             for i in range(7):
                 u = (t*2+i/7) % 1
                 dot(c, x+8+u*19*sin(i*4), y-15-34*u*(1-u), 1.7*(1-u), GOLD if i%2 else WHITE)
-    emergency_flags(c, f, points, t)
+    if pair:
+        lift(c, pair, points, f.freight.load, t-f.t+1)
+    emergency_flags(c, player, points, pair)
     return points
 
 

@@ -142,6 +142,13 @@ impl Works {
                                 "Train Dex for food deliveries at the workshop.".into(),
                             ));
                         }
+                    } else if let Directive::Drives(care) = goal {
+                        self.wear.care = care;
+                        self.rescue.review = 0;
+                        notes.push((
+                            Channel::Mars,
+                            format!("Drive service set to {}.", goal.label()),
+                        ));
                     } else if let Directive::Rescue(policy) = goal {
                         self.rescue.policy = policy;
                         self.rescue.review = 0;
@@ -224,7 +231,7 @@ impl Works {
                 site,
                 since: t,
                 permit: false,
-                work: if self.online(Workshop) { 6 } else { 16 },
+                work: self.repair_minutes(),
             });
             notes.push((
                 Channel::Grid,

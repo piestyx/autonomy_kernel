@@ -4,12 +4,15 @@ use Action::*;
 use Cargo::*;
 
 impl Works {
-    fn technician(&self, w: &World) -> Unit {
+    pub(super) fn technician(&self, w: &World) -> Unit {
         let sol = w.robot(Unit::Sol);
         let kit = w.robot(Unit::Kit);
         if kit.online
             && self.online(Workshop)
-            && (!sol.online || (kit.load == Fuse && sol.load != Fuse))
+            && !self.wear.in_service(Unit::Kit)
+            && (!sol.online
+                || self.wear.in_service(Unit::Sol)
+                || (kit.load == Fuse && sol.load != Fuse))
         {
             Unit::Kit
         } else {
@@ -21,7 +24,11 @@ impl Works {
     // technician's full allowance here could require more than the bank
     // can store for the return trip to the far side of the basin.
     fn charge_floor(&self, w: &World, u: Unit) -> u16 {
-        if self.technician(w) == u {
+        // A bay claimed earlier in this minute must not turn an ordinary
+        // service charge into a technician's emergency allowance.
+        if self.service_due(w, u) {
+            self.reserve(w.t)
+        } else if self.technician(w) == u {
             0
         } else if matches!(self.recovery.job(u), Some(Unbolt(_) | Refit)) {
             self.hold.max(8)
@@ -30,7 +37,7 @@ impl Works {
         }
     }
 
-    fn delivery_due(&self, w: &World) -> bool {
+    pub(super) fn delivery_due(&self, w: &World) -> bool {
         self.online(Quarters)
             && self.larder <= 6
             && w.colony.as_ref().unwrap().food >= CRATE + 4
@@ -50,6 +57,12 @@ impl Works {
     fn assignment(&self, w: &World, u: Unit) -> Action {
         let r = w.robot(u);
         let hub = r.pos == Point::at(Foundry);
+        if self.service_due(w, u) {
+            if hub && self.wear.bay.is_some_and(|unit| unit != u) {
+                return Wait("Service bay busy");
+            }
+            return ServiceDrive;
+        }
         let recovery = self.recovery.job(u);
         if let Some(job @ (Unbolt(_) | Refit | Wait(_))) = recovery {
             return job;
@@ -94,6 +107,22 @@ impl Works {
             Unit::Dex if hub && w.panels + w.feed >= 5 => Wait("Store full"),
             Unit::Dex => Excavate,
             Unit::Ada if r.load == Empty && self.delivery_due(w) => Pack,
+            // A restored carrier can start a new job before its courier arrives.
+            // Count the panel already travelling to the last open slot.
+            Unit::Ada
+                if r.load == Empty
+                    && self.rescue.freight.is_some_and(|f| f.load == Panel)
+                    && (self.recovery.phase == Phase::Replacing
+                        || self
+                            .lots
+                            .iter()
+                            .zip(COST)
+                            .map(|(l, cost)| cost - l.built - l.stock)
+                            .sum::<u16>()
+                            == 1) =>
+            {
+                Wait("Last panel en route")
+            }
             Unit::Ada => match self.destination() {
                 None => Wait("All supplied"),
                 Some(site) if r.load == Panel => Drop(site),
@@ -144,6 +173,7 @@ impl Works {
         let job = self.assignment(w, u);
         let Some(site) = job.site() else { return job };
         let work = match job {
+            ServiceDrive => wear::SERVICE - self.wear.progress,
             Train => TRAINING - self.training.unwrap(),
             Excavate => 4 - w.drill,
             Unbolt(_) | Refit => self.recovery.need() - self.recovery.progress,
@@ -188,6 +218,7 @@ impl Works {
             Drop(s) if self.destination() != Some(s) => {
                 return Err(Block(Channel::Policy, "Delivery superseded"))
             }
+            ServiceDrive => return self.check_service(w, unit),
             Unbolt(site) => w.check_cut(site)?,
             Pack | Deliver if unit == Unit::Dex && self.training != Some(TRAINING) => {
                 return Err(Block(Channel::Policy, "Dex needs a fitted rack"))
@@ -273,6 +304,7 @@ impl Works {
     ) {
         let unit = order.unit;
         match order.action {
+            ServiceDrive => self.wear.service(unit, notes),
             GetRack => {
                 *panels -= 1;
                 r.load = Panel;
@@ -290,7 +322,7 @@ impl Works {
                 }
             }
             Unbolt(s) => self.unbolt(s, order.minute, r, pantry, notes),
-            Refit => self.refit(r, panels, notes),
+            Refit => self.refit(unit, r, panels, notes),
             Drop(site) => {
                 if let Some(i) = project(site) {
                     self.lots[i].stock += 1;
@@ -302,10 +334,13 @@ impl Works {
                     self.recovery.advance(Phase::Welding);
                     notes.push((
                         Channel::Grid,
-                        format!("Ada delivered a replacement to {site:?}."),
+                        format!("{unit:?} delivered a replacement to {site:?}."),
                     ));
                 } else {
-                    notes.push((Channel::Crew, format!("Ada delivered a panel to {site:?}.")));
+                    notes.push((
+                        Channel::Crew,
+                        format!("{unit:?} delivered a panel to {site:?}."),
+                    ));
                 }
             }
             Weld(site @ (Garden | Still)) => {

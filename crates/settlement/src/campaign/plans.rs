@@ -165,3 +165,76 @@ fn rescue_trials_keep_breakdowns_and_later_orders() {
         assert_eq!(columns[10..], ["885", "0", "0"]);
     }
 }
+
+// Repeat the operator's inputs, including scheduled failures and later orders.
+// Physical wear is identical at the start. Trips made by each crew determine
+// when their drives actually fail. Never impose another crew's breakdowns.
+pub(super) fn dispatch(cfg: &Settings, start: &World) -> Result<String, &'static str> {
+    let mut out = format!("policy\tcare\tcrew\tsaved\topen\tlost\tspent\ttransfers\tdelivered\tservices\tfailures\tservice_power\t{TOTALS}\n");
+    let wear = cfg.inputs.iter().any(|(_, c)| *c == Change::Wear);
+    let mut trial = cfg.clone();
+    trial.inputs.retain(|input| match input {
+        (1, Change::Order(Directive::Rescue(_))) => false,
+        (1, Change::Order(Directive::Drives(_))) => !wear,
+        _ => true,
+    });
+    let saved = trial.inputs.len();
+    let modes = if wear {
+        &[Care::RunOn, Care::Prevent, Care::Cover][..]
+    } else {
+        &[Care::RunOn][..]
+    };
+    for (name, policy) in [
+        ("triage", Policy::Triage),
+        ("relay", Policy::Relay),
+        ("cargo-first", Policy::Cargo),
+    ] {
+        for &mode in modes {
+            trial.inputs.truncate(saved);
+            trial
+                .inputs
+                .push((1, Change::Order(Directive::Rescue(policy))));
+            let care = if wear {
+                trial
+                    .inputs
+                    .push((1, Change::Order(Directive::Drives(mode))));
+                mode.key()
+            } else {
+                "off"
+            };
+            for branch in [Authority::Local, Authority::Earth] {
+                let (_, frames) = run(&trial, branch, start)?;
+                let end = frames.last().unwrap();
+                let c = end.tour();
+                let r = &c.rescue;
+                append_dispatch(&mut out, name, care, branch, r, &c.wear);
+                append_totals(&mut out, end);
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn append_dispatch(
+    out: &mut String,
+    name: &str,
+    care: &str,
+    branch: Authority,
+    r: &Rescue,
+    wear: &Wear,
+) {
+    write!(
+        out,
+        "{name}\t{care}\t{branch:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        r.saved,
+        r.calls.len(),
+        r.lost,
+        r.spent,
+        r.transfers,
+        r.delivered,
+        wear.completed,
+        wear.failures,
+        wear.spent
+    )
+    .unwrap();
+}

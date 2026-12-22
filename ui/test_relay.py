@@ -270,6 +270,30 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(p.frames[813].policy, "Rapid")
             click(1192, 87)
             self.assertFalse(p.lifeline)
+            click(1160, 257)
+            click(332, 122)  # Six meals
+            click(217, 324)  # Let crew decide, Local
+            p = window.view.p
+            self.assertEqual((p.now.t, p.speed, p.selected), (8178, 1, "Ada"))
+            p.seek(8192)
+            self.assertEqual(p.now.freight.carrier, "Dex")
+            click(1250, 258)
+            refresh()
+            x, y, _, _, _ = next(t for t in window.view.targets if t[-1] == ("audit", 8183))
+            click(x+20, y+12)
+            self.assertEqual((p.audit, p.now.delivered, p.now.saved), (8183, 1, 1))
+            click(328, 645)  # Dispatch from the pinned decision
+            click(844, 121)  # Worn drives
+            click(210, 347)  # Let crew decide, Prevent
+            p = window.view.p
+            p.seek(1618)
+            self.assertEqual((p.now.wear.bay, p.now.wear.progress), ("Dex", 6))
+            click(1160, 257)
+            click(1102, 716)  # Cover pump travels on the radio
+            self.assertEqual(p.settings.inputs[-1], (1619, "cover"))
+            self.assertEqual(p.frames[1627].wear.care, "prevent")
+            self.assertEqual(p.frames[1628].wear.care, "cover")
+            self.assertEqual(p.frames[1624].wear.completed, 1)
         finally:
             GLib.source_remove(window.timer)
             window.hide()

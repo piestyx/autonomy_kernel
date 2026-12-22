@@ -20,6 +20,12 @@ fn input(value: &str) -> Result<(u16, Change), &'static str> {
         "triage" => Change::Order(Directive::Rescue(Policy::Triage)),
         "rapid" => Change::Order(Directive::Rescue(Policy::Rapid)),
         "stand-down" => Change::Order(Directive::Rescue(Policy::StandDown)),
+        "relay" => Change::Order(Directive::Rescue(Policy::Relay)),
+        "cargo-first" => Change::Order(Directive::Rescue(Policy::Cargo)),
+        "wear" => Change::Wear,
+        "cover" => Change::Order(Directive::Drives(Care::Cover)),
+        "prevent" => Change::Order(Directive::Drives(Care::Prevent)),
+        "run-on" => Change::Order(Directive::Drives(Care::RunOn)),
         "guard" => Change::Order(Directive::Guard),
         "normal" => Change::Order(Directive::Normal),
         _ => match crate::parse_input(value)?.1 {
@@ -36,6 +42,7 @@ enum Output {
     Journal,
     Plans,
     Rescues,
+    Dispatch,
     Frames,
     Trace,
     Brief(u16),
@@ -59,6 +66,7 @@ fn parse(args: Vec<String>) -> Result<(Settings, Output), &'static str> {
             "--lag" => cfg.lag = value()?.parse().map_err(|_| "invalid link delay")?,
             "--at" => cfg.inputs.push(input(&value()?)?),
             "--calm" => cfg.calm = true,
+            "--dispatch" if mode == Output::Journal => mode = Output::Dispatch,
             "--rescues" if mode == Output::Journal => mode = Output::Rescues,
             "--plans" if mode == Output::Journal => mode = Output::Plans,
             "--frames" if mode == Output::Journal => mode = Output::Frames,
@@ -214,6 +222,45 @@ fn frame(out: &mut String, w: &World, previous: Option<&World>, event: Option<&E
         }
         out.push('\n');
     }
+    let wear = &c.wear;
+    if wear.active || wear.care != Care::RunOn {
+        writeln!(
+            out,
+            "wear\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            wear.active as u8,
+            wear.care.key(),
+            wear::DUE,
+            wear::LIMIT,
+            wear::SERVICE,
+            wear.completed,
+            wear.failures,
+            wear.spent,
+            wear.bay
+                .map_or_else(|| "-".to_string(), |u| format!("{u:?}")),
+            wear.progress,
+            wear.used[0],
+            wear.used[1],
+            wear.used[2],
+            wear.used[3],
+            c.reserve(w.t)
+        )
+        .unwrap();
+    }
+    if rescue.transfers > 0 {
+        writeln!(out, "loads\t{}\t{}", rescue.transfers, rescue.delivered).unwrap();
+    }
+    if let Some(load) = rescue.freight {
+        writeln!(
+            out,
+            "freight\t{:?}\t{:?}\t{:?}\t{:?}\t{}",
+            load.source,
+            load.carrier,
+            load.load,
+            w.consignment(load.load).0,
+            load.since
+        )
+        .unwrap();
+    }
     if let Some(f) = rescue.flight {
         writeln!(
             out,
@@ -231,8 +278,19 @@ fn frame(out: &mut String, w: &World, previous: Option<&World>, event: Option<&E
             );
             writeln!(
                 out,
-                "proposal\t{label}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                r.eta, r.energy, r.cuts, r.missed, r.outage, r.residents, r.verdict
+                "proposal\t{label}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{}",
+                r.eta,
+                r.energy,
+                r.cuts,
+                r.missed,
+                r.outage,
+                r.residents,
+                r.verdict,
+                if matches!(rescue.policy, Policy::Relay | Policy::Cargo) {
+                    format!("\t{}\t{}\t{}", r.delivery, r.fitted, r.back)
+                } else {
+                    String::new()
+                }
             )
             .unwrap();
         }
@@ -248,9 +306,14 @@ fn forecast(out: &mut String, w: &World) {
     let Some(a) = &w.tour().rescue.assessment else {
         return;
     };
+    let assumption = if w.tour().wear.active {
+        "drive wear continues, no outside changes"
+    } else {
+        "no new incidents or orders"
+    };
     writeln!(
         out,
-        "  Forecast T{} · next 160 min, steady dust, no new incidents or orders · {}",
+        "  Forecast T{} · next 160 min, steady dust, {assumption} · {}",
         w.t, a.reason
     )
     .unwrap();
@@ -263,10 +326,29 @@ fn forecast(out: &mut String, w: &World) {
                 } else {
                     "beyond forecast".into()
                 };
-                format!(
-                    "{:?} to {:?} by {:?} ({eta})",
-                    f.helper, f.call.victim, f.method
-                )
+                if f.method == rescue::Method::Relay {
+                    let back = if row.back > 0 {
+                        format!("{} min", row.back)
+                    } else {
+                        "beyond forecast".into()
+                    };
+                    format!(
+                        "{:?} takes cargo from {:?} (delivery {eta}, robot back {back})",
+                        f.helper, f.call.victim
+                    )
+                } else if matches!(w.tour().rescue.policy, Policy::Relay | Policy::Cargo)
+                    && row.delivery > 0
+                {
+                    format!(
+                        "{:?} to {:?} by {:?} ({eta}, delivery {} min)",
+                        f.helper, f.call.victim, f.method, row.delivery
+                    )
+                } else {
+                    format!(
+                        "{:?} to {:?} by {:?} ({eta})",
+                        f.helper, f.call.victim, f.method
+                    )
+                }
             },
         );
         writeln!(
@@ -312,6 +394,25 @@ fn journal(out: &mut String, frames: &[World], events: &[Event], trace: bool) {
                 b.rescue.calls.len(),
                 b.rescue.lost - a.rescue.lost,
                 b.rescue.spent - a.rescue.spent
+            )
+            .unwrap();
+        }
+        if b.rescue.transfers > a.rescue.transfers || b.rescue.delivered > a.rescue.delivered {
+            writeln!(
+                out,
+                "  Cargo · {} transfers · {} loads delivered",
+                b.rescue.transfers - a.rescue.transfers,
+                b.rescue.delivered - a.rescue.delivered
+            )
+            .unwrap();
+        }
+        if b.wear.active {
+            writeln!(
+                out,
+                "  Drives · {} serviced · {} failures · {} service power",
+                b.wear.completed - a.wear.completed,
+                b.wear.failures - a.wear.failures,
+                b.wear.spent - a.wear.spent
             )
             .unwrap();
         }
@@ -410,6 +511,49 @@ fn brief(lag: u16, samples: &[World], history: &[Event]) -> String {
         .unwrap();
         out.push_str("  reuse · prefer unfinished work    standby · wait for Dex before pausing production\n  garden-only / still-only · restrict donor    protect · stop new cuts\n");
     }
+    if c.wear.active {
+        writeln!(
+            out,
+            "Drive wear · service at {} · failure at {} · {} serviced · {} failed · {}",
+            wear::DUE,
+            wear::LIMIT,
+            c.wear.completed,
+            c.wear.failures,
+            c.wear.care.key()
+        )
+        .unwrap();
+        for u in CREW {
+            writeln!(out, "  {u:?} · {} wear", c.wear.used[u as usize]).unwrap();
+        }
+        if let Some(unit) = c.wear.bay {
+            writeln!(
+                out,
+                "  Bay · {unit:?} · {}/{} min",
+                c.wear.progress,
+                wear::SERVICE
+            )
+            .unwrap();
+        }
+        writeln!(
+            out,
+            "  Routine charging and kiln leave {} power",
+            c.reserve(sample.t)
+        )
+        .unwrap();
+        out.push_str("  prevent · service worn drives    cover · also reserve pump power    run-on · finish current service only\n");
+    }
+    if let Some(load) = c.rescue.freight {
+        writeln!(
+            out,
+            "  {:?} carrying {:?} from {:?} to {:?} since T{}",
+            load.carrier,
+            load.load,
+            load.source,
+            sample.consignment(load.load).0,
+            load.since
+        )
+        .unwrap();
+    }
     if c.rescue.lost > 0 || c.rescue.policy != Policy::Triage {
         writeln!(
             out,
@@ -441,6 +585,17 @@ fn brief(lag: u16, samples: &[World], history: &[Event]) -> String {
             .find(|w| w.tour().rescue.assessment.is_some())
         {
             forecast(&mut out, w);
+        }
+        if matches!(c.rescue.policy, Policy::Relay | Policy::Cargo) || c.rescue.transfers > 0 {
+            writeln!(
+                out,
+                "  {} transfers · {} loads delivered",
+                c.rescue.transfers, c.rescue.delivered
+            )
+            .unwrap();
+            out.push_str(
+                "  relay · compare transfer with rescue    cargo-first · take a safe load first\n",
+            );
         }
         out.push_str("  triage · protect supplies and repairs    rapid · fastest rescue    stand-down · no new trips\n");
     }
@@ -484,6 +639,9 @@ pub fn execute(args: Vec<String>) -> Result<String, &'static str> {
     let (cfg, mode) = parse(args)?;
     let start = foundation()?;
     let mut out = String::new();
+    if mode == Output::Dispatch {
+        return plans::dispatch(&cfg, &start);
+    }
     if mode == Output::Rescues {
         return plans::rescues(&cfg, &start);
     }

@@ -84,6 +84,9 @@ class Proposal:
     outage: int
     residents: int
     verdict: str
+    delivery: int = 0
+    fitted: int = 0
+    back: int = 0
 
 
 @dataclass(slots=True)
@@ -93,11 +96,37 @@ class Assessment:
     rows: list = field(default_factory=list)
 
 
+@dataclass(slots=True)
+class Freight:
+    source: str
+    carrier: str
+    load: str
+    site: str
+    since: int
+
+
+@dataclass(slots=True)
+class DriveWear:
+    active: int
+    care: str
+    due: int
+    limit: int
+    service: int
+    completed: int
+    failures: int
+    spent: int
+    bay: str
+    progress: int
+    used: dict
+    reserve: int
+
+
 class Frame:
     numbers = ("t water food bank capacity ore panels feed kiln daylight dust blackout seen "
                "lost repairs ration hungry harvested tank work residents larder guard hold").split()
     __slots__ = numbers + ["priority", "faults", "target", "mail", "units", "sites", "notes", "recovery", "training",
-                           "policy", "sos", "permitted", "saved", "spent", "down", "sortie", "assessment"]
+                           "policy", "sos", "permitted", "saved", "spent", "down", "sortie", "assessment",
+                           "wear", "freight", "transfers", "delivered"]
 
     def __init__(self, fields, previous):
         for name, val in zip(self.numbers, fields[:len(self.numbers)], strict=True):
@@ -115,6 +144,8 @@ class Frame:
         self.sos = self.permitted = ()
         self.saved = self.spent = self.down = 0
         self.sortie = None
+        self.wear = self.freight = None
+        self.transfers = self.delivered = 0
         self.assessment = previous.assessment if previous else None
         self.notes = []
         self.sites = previous.sites.copy() if previous else {}
@@ -125,6 +156,10 @@ class Frame:
         if self.sos:
             stage = (stage, self.sos, self.permitted,
                      (self.sortie.helper, self.sortie.victim, self.sortie.phase) if self.sortie else None)
+        if self.freight:
+            stage = (stage, self.freight.carrier, self.freight.site, self.freight.since)
+        if self.wear and self.wear.active:
+            stage = (stage, self.wear.bay, tuple(n for n, count in self.wear.used.items() if count >= self.wear.due))
         dex = self.units["Dex"]
         if self.training and self.training[0] == self.training[1]:
             return stage, "Delivering" if dex.load == "Food" else "Trained"
@@ -172,6 +207,14 @@ class Tour:
                 f.training = tuple(map(int, values))
             elif tag == "recovery":
                 f.recovery = Recovery(*values[:3], *map(int, values[3:]))
+            elif tag == "wear":
+                used = dict(zip(f.units, map(int, values[10:14]), strict=True))
+                f.wear = DriveWear(int(values[0]), values[1], *map(int, values[2:8]),
+                                   values[8], int(values[9]), used, int(values[14]))
+            elif tag == "freight":
+                f.freight = Freight(*values[:4], int(values[4]))
+            elif tag == "loads":
+                f.transfers, f.delivered = map(int, values)
             elif tag == "sos":
                 f.policy = values[0]
                 f.saved, f.spent, f.down = map(int, values[1:4])
@@ -183,7 +226,7 @@ class Tour:
             elif tag == "assessment":
                 f.assessment = Assessment(f.t, values[0])
             elif tag == "proposal":
-                f.assessment.rows.append(Proposal(*values[:3], *map(int, values[3:-1]), values[-1]))
+                f.assessment.rows.append(Proposal(*values[:3], *map(int, values[3:9]), values[9], *map(int, values[10:14])))
             elif tag == "note":
                 source, text = values
                 entry = (f.t, source, text)
@@ -225,6 +268,7 @@ class TourPlayer(Player):
         self.lifeline = False
         self.audit = None
         self.rescue_trials = None
+        self.dispatch = None
         self.events_offset = 0
 
     @property
@@ -266,6 +310,34 @@ class TourPlayer(Player):
         t = self.upcoming_handoff()
         if t is not None:
             self.seek(t)
+
+    def compare_dispatch(self, case):
+        self.playing = False
+        settings = DISPATCH_CASES[case][2] if case else self.settings
+        stream = subprocess.check_output(
+            ["cargo", "run", "-q", "-p", "settlement", "--", *settings.arguments("--dispatch")],
+            cwd=ROOT, text=True)
+        rows = {(row["policy"], row["care"], row["crew"]): row
+                for row in DictReader(stream.splitlines(), delimiter="\t")}
+        wear = any(cmd == "wear" for _, cmd in settings.inputs)
+        modes = CARE if wear else ("off",)
+        if set(rows) != {(key, mode, crew) for key in ROUTES for mode in modes for crew in BRANCHES}:
+            raise ValueError("Incomplete dispatch comparison")
+        self.dispatch = case, settings, rows, wear
+
+    def play_dispatch(self, policy, care, crew):
+        case, settings, _, _ = self.dispatch
+        player = TourPlayer(dispatch_schedule(settings, policy, care))
+        player.select(crew)
+        if case:
+            _, _, _, t, player.selected = DISPATCH_CASES[case]
+            player.speed = 4 if care != "off" else 1
+            player.seek(t)
+            player.play()
+        else:
+            player.selected, player.speed = self.selected, self.speed
+            player.seek(self.now.t)
+        return player
 
     def rehearse(self, case, rescue=False):
         self.playing = False
@@ -353,5 +425,38 @@ POLICIES = {"stand-down": "Stand down", "triage": "Triage", "rapid": "Rapid"}
 
 
 def rescue_schedule(settings, policy):
-    inputs = [(t, cmd) for t, cmd in settings.inputs if t != 1 or cmd not in POLICIES]
-    return replace(settings, inputs=inputs+[(1, policy)])
+    return dispatch_schedule(settings, policy, "off")
+
+
+# The seek minute is just where playback starts. Rust always runs from T0.
+DISPATCH_CASES = [
+    ("Current run", "Keep this run’s weather, link, breakdowns and all later orders.", None, 0, None),
+    ("Six meals", "Two settlers are due at T8200. Ada has the food. Dex has only just fitted the rack.",
+     Schedule(sols=6, inputs=[(7201, "-ada"), (8144, "+ada"), (8147, "train"), (8183, "strand-ada")]),
+     8178, "Ada"),
+    ("Pump spare", "Sol has the only spare. The pump is leaking and the next water draw is at T1800.",
+     Schedule(sols=2, seed=4, inputs=[(1450, "-dex"), (1685, "-sol"), (1785, "+sol"), (1785, "strand-sol")]),
+     1781, "Sol"),
+    ("First ore", "The drill has broken. Its replacement needs ore from the crate that Dex is carrying.",
+     Schedule(sols=1, seed=2, inputs=[(1, "-dex"), (579, "+dex"), (596, "strand-dex")]), 589, "Dex"),
+    ("Worn drives", "Seven sols of hauling. Follow the wear on Dex and Ada as the loads change.",
+     Schedule(seed=13, inputs=[(1, "wear")]), 1600, "Dex"),
+    ("Bad timing", "Should Dex use the service bay before the next storm? Watch the grid at T1673.",
+     Schedule(seed=4, inputs=[(1, "wear")]), 1535, "Dex"),
+    ("Three down", "Ada and Dex stop together. Try Cargo first and follow the ore when Kit stops too.",
+     Schedule(sols=5, inputs=[(6238, "strand-ada"), (6238, "strand-dex"), (6261, "strand-kit")]),
+     6233, "Dex"),
+]
+ROUTES = {"triage": "Robot first", "relay": "Let crew decide", "cargo-first": "Cargo first"}
+CARE = {"run-on": "Run on", "prevent": "Prevent", "cover": "Cover pump"}
+
+
+def dispatch_schedule(settings, policy, care):
+    # Only the T1 standing orders are varied, just as in Rust's --dispatch.
+    inputs = [(t, cmd) for t, cmd in settings.inputs
+              if t != 1 or (cmd not in POLICIES and cmd not in ROUTES
+                            and (care == "off" or cmd not in CARE))]
+    inputs.append((1, policy))
+    if care != "off":
+        inputs.append((1, care))
+    return replace(settings, inputs=inputs)

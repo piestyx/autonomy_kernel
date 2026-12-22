@@ -284,7 +284,13 @@ impl Works {
         ));
     }
 
-    pub(super) fn refit(&mut self, kit: &mut Robot, panels: &mut u16, notes: &mut Notes) {
+    pub(super) fn refit(
+        &mut self,
+        unit: Unit,
+        carrier: &mut Robot,
+        panels: &mut u16,
+        notes: &mut Notes,
+    ) {
         let r = &mut self.recovery;
         if r.phase == Carrying {
             r.advance(Refitting);
@@ -292,11 +298,11 @@ impl Works {
         r.progress += 1;
         if r.progress == r.need() {
             *panels += 1;
-            kit.load = Cargo::Empty;
+            carrier.load = Cargo::Empty;
             r.advance(Spare);
             notes.push((
                 Channel::Grid,
-                "Kit refitted the panel as a drill spare.".into(),
+                format!("{unit:?} refitted the panel as a drill spare."),
             ));
         }
     }

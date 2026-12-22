@@ -81,6 +81,11 @@ fn rejects_bad_bounds_and_mixed_scenarios_before_writing_output() {
         "--sols 1 --lag 21",
         "--sols 1 --brief 1481",
         "--sols 1 --trace --brief 0",
+        "--sols 1 --dispatch --brief 0",
+        "--sols 1 --dispatch --trace",
+        "--sols 1 --dispatch --frames",
+        "--sols 1 --plans --dispatch",
+        "--sols 1 --rescues --dispatch",
         "--sols 1 --seed 4294967296",
         "--sols 1 --at 0:grow",
         "--sols 1 --at 1:echo",
@@ -169,4 +174,59 @@ fn rescue_cli_separates_forecasts_complete_runs_and_delivered_readings() {
     assert!(!launch("--sols 1 --at 120:strand-noone").status.success());
     assert!(!launch("--sols 1 --rescues --plans").status.success());
     assert!(!launch("--at 120:strand-kit").status.success());
+}
+
+const SIX_MEALS: &str = "--sols 6 --at 1:relay --at 7201:-ada --at 8144:+ada \
+                         --at 8147:train --at 8183:strand-ada";
+
+#[test]
+fn dispatch_compares_both_crews_and_keeps_later_orders() {
+    let meals = success(&format!("{SIX_MEALS} --dispatch"));
+    let drives = success("--sols 2 --seed 13 --at 1:wear --dispatch");
+    assert_eq!(meals.lines().skip(1).count(), 6);
+    assert_eq!(drives.lines().skip(1).count(), 18);
+    for policy in ["triage", "relay", "cargo-first"] {
+        for crew in ["Local", "Earth"] {
+            assert!(meals.contains(&format!("{policy}\toff\t{crew}\t")));
+            for care in ["prevent", "run-on", "cover"] {
+                assert!(drives.contains(&format!("{policy}\t{care}\t{crew}\t")));
+            }
+        }
+    }
+    assert!(meals.contains("relay\toff\tLocal\t1\t0\t40\t50\t1\t1\t"));
+    assert!(drives.contains("triage\tprevent\tLocal\t0\t0\t0\t0\t0\t0\t2\t0\t24\t"));
+
+    let recalled =
+        success("--sols 2 --seed 13 --at 1:wear --at 2:stand-down --at 2:run-on --dispatch");
+    assert_eq!(recalled.lines().count(), drives.lines().count());
+    for row in recalled.lines().skip(1) {
+        let columns: Vec<_> = row.split('\t').collect();
+        assert_eq!(columns[3..5], ["0", "1"]); // No rescue, one open call.
+        assert_eq!(columns[9..12], ["0", "1", "0"]); // One failure, no service.
+    }
+}
+
+#[test]
+fn dispatch_brief_waits_for_both_the_sos_and_drive_readings() {
+    let brief = |t| success(&format!("{SIX_MEALS} --at 8183:wear --brief {t}"));
+    let before = brief(8191);
+    assert!(!before.contains("SOS"));
+    assert!(!before.contains("wear"));
+    let received = brief(8192);
+    assert!(received.contains("Ada SOS since T8183 · clearance false"));
+    assert!(received.contains("Ada · 0 wear"));
+    assert!(received.contains("0 transfers · 0 loads delivered"));
+}
+
+#[test]
+fn dispatch_trace_accounts_for_the_handoff_and_the_return_trip() {
+    let trace = success(&format!("{SIX_MEALS} --trace"));
+    let (local, earth) = trace.split_once("Earth · sites=").unwrap();
+    assert!(
+        local.contains("Dex takes cargo from Ada (delivery 18 min, robot back 40 min) · power 50")
+    );
+    assert!(local.contains("T08192 Grid   Ada passed Food to Dex"));
+    assert!(local.contains("T08200 Gate   Dex delivered Food to Quarters after handoff at T8192"));
+    assert!(local.contains("40 robot min lost · 50 pack charge spent"));
+    assert!(earth.contains("T08200 Gate   Arrival deferred (restock quarters)"));
 }

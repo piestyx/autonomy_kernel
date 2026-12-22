@@ -1,6 +1,9 @@
 //! A continuous tour after the second shift. Keep the original worker
 //! protocol and physical state. The clock here is minutes since handover.
 mod crew;
+mod freight;
+#[cfg(test)]
+mod freight_tests;
 mod output;
 mod plans;
 mod radio;
@@ -13,15 +16,20 @@ mod rescue_tests;
 #[cfg(test)]
 mod tests;
 mod triage;
+mod wear;
+#[cfg(test)]
+mod wear_tests;
 
 use crate::colony::{Shift, FLOOR};
 use crate::control::{Authority, Channel, Notes};
 use crate::worker::{simulate, Receipt};
 use crate::world::*;
+pub(crate) use freight::Courier;
 pub use output::execute;
 use recovery::{Phase, Recovery, Rule};
 pub(crate) use rescue::Aid;
 use rescue::{Policy, Rescue};
+use wear::{Care, Wear};
 use Site::*;
 
 const SOL: u16 = 1480;
@@ -64,6 +72,7 @@ enum Directive {
     Build(Priority),
     Salvage(Rule),
     Rescue(Policy),
+    Drives(Care),
     Train,
     Guard,
     Normal,
@@ -77,6 +86,9 @@ impl Directive {
             Self::Rescue(policy) => policy.label(),
             Self::Salvage(rule) => rule.label(),
             Self::Train => "Train Dex",
+            Self::Drives(Care::Prevent) => "Prevent",
+            Self::Drives(Care::Cover) => "Cover pump",
+            Self::Drives(Care::RunOn) => "Run on",
             Self::Guard => "Guard",
             Self::Normal => "Normal",
         }
@@ -87,6 +99,7 @@ impl Directive {
 enum Change {
     Service(Unit, bool),
     Strand(Unit),
+    Wear,
     Order(Directive),
     Echo,
 }
@@ -146,6 +159,7 @@ pub struct Works {
     priority: Priority,
     recovery: Recovery,
     rescue: Rescue,
+    wear: Wear,
     training: Option<u16>,
     faults: Vec<Fault>,
     residents: u16,
@@ -170,6 +184,7 @@ impl Works {
             priority: Priority::Secure,
             recovery: Recovery::default(),
             rescue: Rescue::default(),
+            wear: Wear::default(),
             training: None,
             faults: vec![],
             residents: 4,
@@ -208,7 +223,23 @@ impl Works {
             })
     }
     fn reserve(&self, t: u16) -> u16 {
-        self.base_reserve(t).max(self.hold)
+        let floor = self.base_reserve(t).max(self.hold);
+        // Until the accumulator opens the small battery cannot cover both
+        // a repair and the builder's round trip. Afterwards leave the
+        // usual eight plus one spare pickup and a pump repair round trip.
+        if self.wear.active && self.wear.care == Care::Cover && self.online(Accumulator) {
+            floor.max(8 + 1 + 2 * Pump.distance() + self.repair_minutes())
+        } else {
+            floor
+        }
+    }
+
+    fn repair_minutes(&self) -> u16 {
+        if self.online(Workshop) {
+            6
+        } else {
+            16
+        }
     }
 
     fn base_reserve(&self, t: u16) -> u16 {
@@ -444,6 +475,7 @@ impl World {
         echo: Option<Receipt>,
         notes: &mut Notes,
     ) -> [Receipt; 4] {
+        let before = self.crew;
         let had_power = self.bank > 0;
         let orders = CREW.map(|u| self.dispatch(u));
         let mut results = recorded.map_or_else(|| orders.map(simulate), |e| e.results);
@@ -455,6 +487,7 @@ impl World {
                 notes.push((block.0, format!("{:?} · {}", order.unit, block.1)));
             }
         }
+        self.record_motion(before, notes);
         self.supply(had_power, notes);
         results
     }
@@ -490,6 +523,9 @@ impl World {
                         .rescue
                         .cancel(unit, &mut notes);
                 }
+                if online && !self.robot(unit).online {
+                    self.campaign.as_mut().unwrap().wear.restore(unit);
+                }
                 self.crew[unit as usize].online = online;
                 notes.push((
                     Channel::Lab,
@@ -500,8 +536,12 @@ impl World {
                 ));
             } else if let Change::Strand(unit) = change {
                 self.strand(unit, &mut notes);
+            } else if change == Change::Wear && !self.tour().wear.active {
+                self.campaign.as_mut().unwrap().wear.active = true;
+                notes.push((Channel::Lab, "Drive wear enabled.".into()));
             }
         }
+        self.check_drives(&mut notes);
         self.campaign
             .as_mut()
             .unwrap()

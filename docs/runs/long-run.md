@@ -122,6 +122,10 @@ To break a drive instead, press **L** or use `--at 620:strand-kit`.
 The crew can [send someone to fetch Kit](lifeline.md). Pick **Compare
 policies → Seven sols** for a longer run with eight breakdowns.
 
+Press **D** to [try a cargo handoff](dispatch.md) or switch on drive
+wear. The journal records who took the load and when the drive was
+serviced. **Next handover** steps through those changes.
+
 In the last example the drill fails before Dex mines the first crate.
 Sol needs a spare to fix it. Guess where the ore for the spare is.
 
