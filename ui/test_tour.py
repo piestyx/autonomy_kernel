@@ -68,3 +68,50 @@ class TourTests(unittest.TestCase):
             self.assertEqual(ui.hit(188, 682), ("review", 13))
             self.assertNotIn(("extend",), [target[-1] for target in ui.targets])
             p.journal = None
+
+    def test_every_recovery_plan_matches_the_replay_it_opens(self):
+        p = TourPlayer(Schedule(sols=1, seed=2, inputs=[
+            (1, "still-only"), (1, "-dex"), (800, "+dex"), (940, "guard")]))
+        p.seek(618)
+        original = p.mission
+        p.rehearse(0)
+        ui = TourView(p)
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, WIDTH, HEIGHT)
+        ui.draw(cairo.Context(image))
+        self.assertIsNone(ui.hit(42, 664))
+        self.assertEqual(ui.hit(448, 141), ("scenario", 1))
+        self.assertEqual(ui.hit(246, 321), ("plan", "reuse"))
+        self.assertEqual(ui.hit(182, 681), ("order", "protect"))
+        for (plan, crew), row in p.plans[2].items():
+            p.select(crew)
+            trial = p.play_plan(plan)
+            self.assertEqual((trial.now.t, trial.branch), (618, crew))
+            self.assertIn((940, "guard"), trial.settings.inputs)
+            f = trial.frames[-1]
+            self.assertEqual([f.fitted, f.residents, f.food, f.water, f.lost, f.ration, f.hungry],
+                             [int(row[key]) for key in ("panels", "residents", "food", "water",
+                                                         "outage", "cuts", "missed")])
+            if row["donor"] != "-":
+                self.assertEqual(f.recovery.donor, row["donor"])
+                self.assertEqual(trial.frames[int(row["restored"])].recovery.stage, "Restored")
+            view = TourView(trial)
+            for t in (620, 675, 812, 850, 900):
+                trial.seek(t)
+                view.draw(cairo.Context(image))
+        self.assertIs(p.mission, original)
+
+    def test_kit_handover_and_food_training_survive_extension(self):
+        from tour import CASES, with_plan
+        p = TourPlayer(with_plan(CASES[4][2], "reuse+train"))
+        p.seek(596)
+        p.next_handoff()
+        self.assertEqual((p.now.t, p.now.units["Kit"].load), (616, "Salvage"))
+        self.assertEqual(p.now.recovery.stage, "Carrying")
+        p.seek(7200)
+        p.next_handoff()
+        self.assertEqual(p.now.units["Dex"].load, "Food")
+        checkpoint = p.now
+        p.extend()
+        self.assertEqual(p.now.recovery, checkpoint.recovery)
+        self.assertEqual(p.now.training, checkpoint.training)
+        self.assertEqual(p.now.units, checkpoint.units)

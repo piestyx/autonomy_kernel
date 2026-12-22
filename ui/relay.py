@@ -10,7 +10,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
 from console import Console, WIDTH, HEIGHT
 from mission import Player, Settings
-from tour import Schedule, TourPlayer
+from tour import CASES, Schedule, TourPlayer, with_plan
 from tour_view import TourView
 
 
@@ -87,7 +87,7 @@ class Window(Gtk.Window):
     def key(self, widget, e):
         action = {"space":"play", "Left":"prev", "Right":"next", "Tab":"switch",
                   "r":"rerun", "question":"help", "h":"help", "Home":"start",
-                  "End":"end", "Escape":"escape", "j":"journal"}.get(Gdk.keyval_name(e.keyval))
+                  "End":"end", "Escape":"escape", "j":"journal", "p":"plans"}.get(Gdk.keyval_name(e.keyval))
         if action:
             self.act(action)
             return True
@@ -99,6 +99,18 @@ class Window(Gtk.Window):
         if p.help:
             if action in ("escape", "help"):
                 p.help = False
+        elif tour and p.plans is not None:
+            if action in ("escape", "plans"):
+                p.plans = None
+            elif action == "scenario":
+                p.rehearse(args[0])
+            elif action == "plan":
+                self.view.p = p.play_plan(args[0])
+            elif action == "order":
+                p.plans = None
+                p.intervene(args[0])
+            elif action in ("branch", "switch"):
+                p.select(args[0] if args else ("Local" if p.branch == "Earth" else "Earth"))
         elif tour and p.journal is not None:
             if action in ("escape", "journal"):
                 p.journal = None
@@ -136,6 +148,10 @@ class Window(Gtk.Window):
                 self.view = TourView(TourPlayer(Schedule()))
         elif action == "mode":
             self.view = Console(Player(Settings(colony=not (tour or p.settings.colony))))
+        elif tour and action == "plans":
+            p.rehearse(0 if p.settings.inputs else 1)
+        elif tour and action == "handoff":
+            p.next_handoff()
         elif tour and action == "extend":
             p.extend()
         elif tour and action == "journal":
@@ -206,6 +222,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--colony", action="store_true")
+    mode.add_argument("--rescue", action="store_true", help="watch Kit recover the first drill spare")
     mode.add_argument("--sols", type=int, choices=range(1, 15))
     parser.add_argument("--seed", type=int, help="weather seed for --sols")
     parser.add_argument("--at", type=timed_input, action="append", default=[], metavar="MINUTE:COMMAND",
@@ -216,11 +233,18 @@ if __name__ == "__main__":
     if not Gtk.init_check()[0]:
         sys.exit("No GTK display. For a headless run use cargo run -q -p settlement -- --trace")
     settings = Schedule(sols=args.sols, inputs=args.at) if args.sols else None
+    if args.rescue:
+        settings = with_plan(CASES[1][2], "reuse")
     if args.seed is not None:
         settings.seed = args.seed
     try:
         window = Window(colony=args.colony, schedule=settings)
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.returncode)
+    if args.rescue:
+        p = window.view.p
+        p.selected, p.speed = "Kit", 2
+        p.seek(CASES[1][3])
+        p.play()
     window.show_all()
     Gtk.main()

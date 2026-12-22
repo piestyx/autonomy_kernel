@@ -76,6 +76,26 @@ The [CLI tests](../../crates/settlement/tests/sols.rs) check that even
 an order in flight survives that change. The [balance tests](../../crates/settlement/src/campaign/tests.rs)
 account for water, food, materials and energy each minute.
 
+## Borrowing a panel
+
+[Recovery](../../crates/settlement/src/campaign/recovery.rs) needs two
+permissions. Earth decides whether to allow salvage. The repair permit
+covers a particular drill failure. The crew still check the stock,
+source, worker and return charge. The last bolt is the point at which
+the panel moves from the building to Kit. A cancellation that gets
+there a minute later leaves a real part to carry and a hole to fill.
+
+The foundry converts that part into one spare. The next panel from the
+mine goes back to the donor. The [tests](../../crates/settlement/src/campaign/recovery_tests.rs)
+count the four inherited panels, the new seam, stock on site, cargo,
+completed work, spent spares and Dex’s food rack. They also stop Kit
+mid-delivery and change the donor in a recorded reply.
+
+[Plans](../../crates/settlement/src/campaign/plans.rs) runs the same
+reducer twice per row. The player sees the whole comparison. An
+adviser on Earth gets the last delivered sample, recent messages and
+its own orders. The robots only see the orders that have arrived.
+
 ## What the window knows
 
 [The viewer](../../ui/mission.py) runs the Rust binary locally and reads

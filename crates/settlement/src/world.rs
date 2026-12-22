@@ -97,6 +97,7 @@ pub enum Cargo {
     Panel,
     Fuse,
     Food,
+    Salvage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

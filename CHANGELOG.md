@@ -11,6 +11,9 @@
 - [Long run](docs/runs/long-run.md) follows the same four robots for up
   to 14 sols. Catch up in the journal, go back to a repair or ask the
   crew to save power for the water supply overnight.
+- In [Recovery plans](docs/runs/recovery.md), Kit can turn part of a building
+  into a drill spare. Try the same breakdown with seven sets of orders,
+  or send one yourself while the crew are working.
 - In the earlier grid experiments, a telemetry change due between two
   workers now stops the batch so the second worker gets a fresh decision.
 - A completion for one destination could previously authorise a move to

@@ -17,8 +17,32 @@ impl Works {
         }
     }
 
+    // Kit is doing repair work while retrieving the panel. Holding the
+    // technician's full allowance here could require more than the bank
+    // can store for the return trip to the far side of the basin.
+    fn charge_floor(&self, w: &World, u: Unit) -> u16 {
+        if self.technician(w) == u {
+            0
+        } else if matches!(self.recovery.job(u), Some(Unbolt(_) | Refit)) {
+            self.hold.max(8)
+        } else {
+            self.reserve(w.t)
+        }
+    }
+
     fn delivery_due(&self, w: &World) -> bool {
-        self.online(Quarters) && self.larder <= 6 && w.colony.as_ref().unwrap().food >= CRATE + 4
+        self.online(Quarters)
+            && self.larder <= 6
+            && w.colony.as_ref().unwrap().food >= CRATE + 4
+            && !w.crew.iter().any(|r| r.online && r.load == Food)
+    }
+
+    fn can_train(&self, w: &World) -> bool {
+        self.training == Some(0)
+            && self.online(Workshop)
+            && w.panels >= 2
+            && self.faults.is_empty()
+            && !self.recovery.outstanding()
     }
 
     // Keep a spare in the yard. Without it, a failed drill could leave us
@@ -26,6 +50,10 @@ impl Works {
     fn assignment(&self, w: &World, u: Unit) -> Action {
         let r = w.robot(u);
         let hub = r.pos == Point::at(Foundry);
+        let recovery = self.recovery.job(u);
+        if let Some(job @ (Unbolt(_) | Refit | Wait(_))) = recovery {
+            return job;
+        }
         if self.technician(w) == u {
             if let Some(f) = self.repair() {
                 if r.load == Fuse {
@@ -40,18 +68,41 @@ impl Works {
         if r.load == Fuse {
             return Restock;
         }
+        if let Some(job) = recovery {
+            return job;
+        }
         match u {
+            Unit::Ada | Unit::Dex if r.load == Food => {
+                if self.larder <= 6 {
+                    Deliver
+                } else {
+                    Wait("Larder full")
+                }
+            }
             Unit::Dex if r.load == Ore => Unload,
+            Unit::Dex if r.load == Panel => Train,
+            Unit::Dex
+                if self.training == Some(TRAINING)
+                    && !w.robot(Unit::Ada).online
+                    && self.delivery_due(w) =>
+            {
+                Pack
+            }
+            Unit::Dex if self.can_train(w) => GetRack,
             Unit::Dex if self.down(Mine) => Wait("Drill offline"),
             Unit::Dex if w.ore == 0 => Wait("Seam depleted"),
             Unit::Dex if hub && w.panels + w.feed >= 5 => Wait("Store full"),
             Unit::Dex => Excavate,
-            Unit::Ada if r.load == Food => Deliver,
             Unit::Ada if r.load == Empty && self.delivery_due(w) => Pack,
             Unit::Ada => match self.destination() {
                 None => Wait("All supplied"),
                 Some(site) if r.load == Panel => Drop(site),
-                _ if hub && w.panels <= 1 => Wait("Saving a spare"),
+                _ if hub && w.panels == 0 && self.recovery.phase == Phase::Replacing => {
+                    Wait("Need new panel")
+                }
+                _ if hub && w.panels <= 1 && self.recovery.phase != Phase::Replacing => {
+                    Wait("Saving a spare")
+                }
                 _ => Fetch,
             },
             Unit::Kit if self.lots.iter().zip(COST).all(|(l, need)| l.built == need) => {
@@ -86,8 +137,10 @@ impl Works {
         let job = self.assignment(w, u);
         let Some(site) = job.site() else { return job };
         let work = match job {
+            Train => TRAINING - self.training.unwrap(),
             Excavate => 4 - w.drill,
-            Weld(s) => WELD - self.lots[project(s).unwrap()].weld,
+            Unbolt(_) | Refit => self.recovery.need() - self.recovery.progress,
+            Weld(s) => WELD - project(s).map_or(self.recovery.progress, |i| self.lots[i].weld),
             Maintain(_) => self.repair().unwrap().work,
             _ => 1,
         };
@@ -100,11 +153,7 @@ impl Works {
             } else {
                 required
             };
-            let floor = if self.technician(w) == u {
-                0
-            } else {
-                self.reserve(w.t)
-            };
+            let floor = self.charge_floor(w, u);
             if w.bank < target - r.energy + floor {
                 return Wait("Waiting for power");
             }
@@ -132,7 +181,17 @@ impl Works {
             Drop(s) if self.destination() != Some(s) => {
                 return Err(Block(Channel::Policy, "Delivery superseded"))
             }
-            Fetch if w.panels <= 1 => {
+            Unbolt(site) => w.check_cut(site)?,
+            Pack | Deliver if unit == Unit::Dex && self.training != Some(TRAINING) => {
+                return Err(Block(Channel::Policy, "Dex needs a fitted rack"))
+            }
+            Pack if unit == Unit::Dex && w.robot(Unit::Ada).online => {
+                return Err(Block(Channel::Policy, "Ada back on duty"))
+            }
+            GetRack if !self.can_train(w) => {
+                return Err(Block(Channel::Policy, "Training must leave a spare"))
+            }
+            Fetch if w.panels <= 1 && self.recovery.phase != Phase::Replacing => {
                 return Err(Block(Channel::Policy, "Keep a spare for maintenance"))
             }
             Equip | Maintain(_) if self.repair().is_none() || self.technician(w) != unit => {
@@ -140,14 +199,38 @@ impl Works {
             }
             Excavate if self.down(Mine) => return Err(Block(Channel::Risk, "Drill isolated")),
             TopUp(target)
-                if unit != self.technician(w)
-                    && w.bank < target.saturating_sub(r.energy) + self.reserve(w.t) =>
+                if self.charge_floor(w, unit) > 0
+                    && w.bank < target.saturating_sub(r.energy) + self.charge_floor(w, unit) =>
             {
                 return Err(Block(Channel::Risk, "Grid reserve held"))
             }
             _ => (),
         }
+        let inherited = |s| matches!(s, Garden | Still) && self.recovery.donor == Some(s);
         let valid = match action {
+            GetRack => r.load == Empty,
+            Train => {
+                r.load == Panel
+                    && self.training.is_some_and(|n| n < TRAINING)
+                    && self.online(Workshop)
+            }
+            Unbolt(_) => r.load == Empty,
+            Refit => r.load == Salvage && self.recovery.job(unit) == Some(Refit),
+            Drop(s) if inherited(s) => {
+                self.recovery.phase == Phase::Replacing
+                    && r.load == Panel
+                    && w.colony.as_ref().unwrap().works(s).needs_panel()
+            }
+            Weld(s) if inherited(s) => {
+                self.recovery.phase == Phase::Welding
+                    && r.load == Empty
+                    && w.colony.as_ref().unwrap().works(s).stock == 1
+            }
+            Start(s) if inherited(s) => {
+                self.recovery.phase == Phase::Starting
+                    && r.load == Empty
+                    && w.colony.as_ref().unwrap().works(s).stage == 2
+            }
             Drop(s) => project(s).is_some_and(|i| {
                 r.load == Panel && self.lots[i].built + self.lots[i].stock < COST[i]
             }),
@@ -178,20 +261,78 @@ impl Works {
         order: Dispatch,
         r: &mut Robot,
         panels: &mut u16,
-        food: &mut u16,
+        pantry: &mut crate::colony::Colony,
         notes: &mut Notes,
     ) {
         let unit = order.unit;
         match order.action {
+            GetRack => {
+                *panels -= 1;
+                r.load = Panel;
+                notes.push((Channel::Grid, "Dex took one panel for a food rack.".into()));
+            }
+            Train => {
+                let done = self.training.as_mut().unwrap();
+                *done += 1;
+                if *done == TRAINING {
+                    r.load = Empty;
+                    notes.push((
+                        Channel::Gate,
+                        "Dex fitted the rack and passed the load test.".into(),
+                    ));
+                }
+            }
+            Unbolt(s) => self.unbolt(s, order.minute, r, pantry, notes),
+            Refit => self.refit(r, panels, notes),
             Drop(site) => {
-                self.lots[project(site).unwrap()].stock += 1;
+                if let Some(i) = project(site) {
+                    self.lots[i].stock += 1;
+                } else {
+                    pantry.works_mut(site).stock += 1;
+                }
                 r.load = Empty;
-                notes.push((Channel::Crew, format!("Ada delivered a panel to {site:?}.")));
+                if self.recovery.phase == Phase::Replacing {
+                    self.recovery.advance(Phase::Welding);
+                    notes.push((
+                        Channel::Grid,
+                        format!("Ada delivered a replacement to {site:?}."),
+                    ));
+                } else {
+                    notes.push((Channel::Crew, format!("Ada delivered a panel to {site:?}.")));
+                }
+            }
+            Weld(site @ (Garden | Still)) => {
+                let donor = pantry.works_mut(site);
+                donor.weld += 1;
+                self.recovery.progress = donor.weld;
+                if donor.weld == WELD {
+                    donor.stock -= 1;
+                    donor.stage = 2;
+                    donor.weld = 0;
+                    self.recovery.advance(Phase::Starting);
+                    notes.push((
+                        Channel::Grid,
+                        format!("Kit rebuilt {site:?}. Waiting for Sol."),
+                    ));
+                }
+            }
+            Start(site @ (Garden | Still)) => {
+                let donor = pantry.works_mut(site);
+                donor.stage = 3;
+                donor.opened = Some(order.minute);
+                donor.active = true;
+                self.recovery.finish(order.minute, notes);
             }
             Weld(site) => {
                 let i = project(site).unwrap();
                 let lot = &mut self.lots[i];
                 lot.weld += 1;
+                if self.recovery.phase == Phase::Welding && self.recovery.donor == Some(site) {
+                    self.recovery.progress = lot.weld;
+                    if lot.weld == WELD {
+                        self.recovery.finish(order.minute, notes);
+                    }
+                }
                 if lot.weld == WELD {
                     lot.weld = 0;
                     lot.built += 1;
@@ -216,11 +357,15 @@ impl Works {
                 notes.push((Channel::Gate, format!("Sol opened {site:?}. {effect}")));
             }
             Pack => {
-                *food -= CRATE;
+                pantry.food -= CRATE;
                 r.load = Food;
                 notes.push((
-                    Channel::Crew,
-                    format!("Ada packed {CRATE} food at the garden."),
+                    if unit == Unit::Dex {
+                        Channel::Grid
+                    } else {
+                        Channel::Crew
+                    },
+                    format!("{unit:?} packed {CRATE} food at the garden."),
                 ));
             }
             Deliver => {
@@ -228,7 +373,10 @@ impl Works {
                 self.larder += CRATE;
                 notes.push((
                     Channel::Gate,
-                    format!("Ada restocked the quarters. {} food on site.", self.larder),
+                    format!(
+                        "{unit:?} restocked the quarters. {} food on site.",
+                        self.larder
+                    ),
                 ));
             }
             Restock => {
@@ -242,6 +390,13 @@ impl Works {
             Equip => {
                 *panels -= 1;
                 r.load = Fuse;
+                if self.recovery.phase == Phase::Spare {
+                    self.recovery.advance(Phase::Repairing);
+                    notes.push((
+                        Channel::Grid,
+                        format!("{unit:?} collected the salvaged spare."),
+                    ));
+                }
                 if unit == Unit::Kit {
                     notes.push((
                         Channel::Grid,
@@ -261,6 +416,9 @@ impl Works {
                     let duration = order.minute - f.since;
                     self.faults.retain(|f| f.site != site);
                     self.repairs += 1;
+                    if site == Mine && self.recovery.phase == Phase::Repairing {
+                        self.recovery.advance(Phase::Replacing);
+                    }
                     r.load = Empty;
                     notes.push((
                         Channel::Grid,

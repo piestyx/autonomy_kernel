@@ -10,6 +10,8 @@ PROJECTS = {"Garden": (350, 120), "Still": (820, 405)}
 SITES = {"Mine": (140, 165), "Solar": (640, 108), "Foundry": (425, 295),
          "Hab": (812, 207), "Pump": (236, 410), "Relay": (615, 423), **PROJECTS}
 COLOURS = {"Ada": GOLD, "Dex": BLUE, "Kit": MINT, "Sol": 0xE7ACFF}
+CARGO = {"Battery": GOLD, "Fuse": 0xE7ACFF, "Ore": 0xC4743B, "Panel": MINT,
+         "Food": 0xB0E875, "Salvage": 0xFFDF60}
 # Slightly different lanes make passing workers readable.
 LANES = {"Ada": (15, 6), "Dex": (-22, 1), "Kit": (-17, 23), "Sol": (30, -9)}
 # Three workers can now share the same construction dock.
@@ -85,11 +87,13 @@ def robot(c, x, y, name, unit, direction, stride, selected):
     rect(c, -3, -32, 12, 6, BLACK, 2)
     rect(c, 1, -31, 6, 2, 0x73FDFF if unit.online else RED, 1)
     if unit.load != "Empty":
-        cargo = {"Battery": GOLD, "Fuse": 0xE7ACFF, "Ore": 0xC4743B, "Panel": MINT, "Food": 0xB0E875}[unit.load]
         rect(c, 5, -22, 14, 13, BLACK, 2)
-        rect(c, 6, -21, 12, 10, cargo, 1)
+        rect(c, 6, -21, 12, 10, CARGO[unit.load], 1)
         if unit.load == "Battery":
             line(c, BLACK, 1.5, (13, -20), (10, -16), (14, -16), (11, -12))
+        elif unit.load == "Salvage":
+            for dx in (0, 6):
+                line(c, BLACK, 2.5, (6+dx, -12), (12+dx, -20))
         else:
             rect(c, 10, -21, 2, 10, BLACK, alpha=.5)
         hand = (8, -13)

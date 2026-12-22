@@ -3,7 +3,7 @@ from math import hypot, sin, tau
 
 import cairo
 
-from basin import COLOURS, lerp, robot, track
+from basin import CARGO, COLOURS, lerp, robot, track
 from expansion import draw_expansion
 from paint import BLACK, BLUE, GOLD, MINT, RED, WHITE, dot, label, line, rect
 from structures import draw_site
@@ -22,6 +22,15 @@ SITES = {
 DOCK = {name: (x, y+29) for name, (x, y) in SITES.items()}
 HUB = DOCK["Foundry"]
 LANES = {"Ada": (18, 4), "Dex": (-57, 1), "Kit": (-20, 5), "Sol": (56, -1)}
+
+
+def donor_stage(frame, site):
+    op = getattr(frame, "recovery", None)
+    if op and op.donor == site and op.stage in (
+            "Removing", "Ready", "Carrying", "Refitting", "Spare", "Repairing",
+            "Replacing", "Welding", "Starting"):
+        return op.stage
+    return None
 
 
 def halo(c, x, y, width, height, colour, opacity):
@@ -99,7 +108,8 @@ def night_lights(c, frame, lengths):
                     halo(c, a, b, 9, 6, BLUE, .42)
                     dot(c, a, b, 1.4, WHITE)
         if (not frame.bank or site in frame.faults or (project and not project.active)
-                or (site == "Relay" and frame.blackout)):
+                or (site == "Relay" and frame.blackout)
+                or donor_stage(frame, site) not in (None, "Removing", "Ready")):
             continue
         lamp = MINT if site in ("Garden", "Nursery") else GOLD
         halo(c, x, y+8, 83, 20, lamp, .38)
@@ -108,6 +118,12 @@ def night_lights(c, frame, lengths):
             line(c, BLACK, 2, (a, y+12), (a, y+3))
             halo(c, a, y+3, 16, 13, lamp, .85)
             dot(c, a, y+3, 2.3, WHITE)
+
+
+def panel(c, x, y):
+    rect(c, x, y, 22, 10, BLACK, 2)
+    rect(c, x+1, y+1, 20, 8, MINT, 2)
+    rect(c, x+10, y+1, 2, 8, BLACK, alpha=.6)
 
 
 def building(c, site, frame, t):
@@ -122,10 +138,7 @@ def building(c, site, frame, t):
         for i in range(project.stock):
             # Four high, so a full delivery never buries the site sign.
             col, row = divmod(i, 4)
-            a, b = -58+23*col, 6-8*row+3*col
-            rect(c, a, b, 22, 10, BLACK, 2)
-            rect(c, a+1, b+1, 20, 8, MINT, 2)
-            rect(c, a+10, b+1, 2, 8, BLACK, alpha=.6)
+            panel(c, -58+23*col, 6-8*row+3*col)
     else:
         active = site not in frame.faults
         if site == "Solar":
@@ -138,7 +151,14 @@ def building(c, site, frame, t):
             active = not frame.blackout
         elif site in ("Pump", "Still"):
             active = active and frame.bank > 0
-        draw_site(c, site, 3 if site in ("Garden", "Still") else 4, active, t)
+        stage = 3 if site in ("Garden", "Still") else 4
+        donor = donor_stage(frame, site)
+        # Keep the ribs exposed until Kit finishes the weld.
+        if donor not in (None, "Removing", "Ready"):
+            stage = 2 if donor == "Starting" else 1
+        draw_site(c, site, stage, active, t)
+        if donor == "Welding":
+            panel(c, -58, 6)
     c.restore()
 
 
@@ -166,6 +186,21 @@ def badge(c, site, frame, t, points):
         text += f"  {frame.ore} ORE"
     elif site == "Foundry":
         text += f"  {frame.panels} PANEL" + ("S" if frame.panels != 1 else "")
+    op = getattr(frame, "recovery", None)
+    work = False
+    if op:
+        stage = donor_stage(frame, site)
+        if stage and site not in frame.faults:
+            status = {"Ready": "ON HOLD", "Removing": "UNBOLT", "Welding": "WELD", "Starting": "RESTART"}
+            text += "  " + status.get(stage, "LENT" if site in frame.sites else "OFFLINE")
+            colour = MINT if stage in ("Welding", "Starting") else CARGO["Salvage"]
+            work = stage in status
+        elif site == "Foundry" and op.stage in ("Refitting", "Spare"):
+            work = op.stage == "Refitting"
+            text = "FOUNDRY  REFIT" if work else "FOUNDRY  SPARE"
+            colour = CARGO["Salvage"] if work else CARGO["Fuse"]
+        elif site == "Mine" and op.stage == "Repairing":
+            text, colour = "MINE  REPAIR", CARGO["Fuse"]
     w = 16+len(text)*7.2
     # Leave room for a worker crossing the site sign.
     shift = 95 if site == "Foundry" else 80
@@ -178,6 +213,8 @@ def badge(c, site, frame, t, points):
         y -= 74
     rect(c, x-w/2, y-10, w, 21, BLACK, 5, .9)
     label(c, x, y+5, text, 12, colour, True, "centre", True)
+    if work and op.need:
+        rect(c, x-w/2+4, y+8, (w-8)*op.progress/op.need, 3, colour)
 
 
 def positions(frame, lengths):
@@ -187,6 +224,13 @@ def positions(frame, lengths):
         unit = frame.units[name]
         return unit.offset < lengths.get(unit.road, 0)
 
+    # Keep the repairer on the mine side of the loading apron and put
+    # Kit on the side nearest the donor. Use normal docks elsewhere.
+    op = getattr(frame, "recovery", None)
+    berths = {}
+    if op and op.donor in SITES and donor_stage(frame, op.donor):
+        west = SITES[op.donor][0] < HUB[0]
+        berths = {"Kit": -20, "Sol": -95} if west else {"Kit": 56, "Sol": -20}
     points = {}
     for name in sorted(frame.units, key=travelling):
         unit = frame.units[name]
@@ -195,14 +239,52 @@ def positions(frame, lengths):
         distance = min(hypot(x-a, y-b) for a, b in (HUB, dest))
         spread = max(.22, 1-distance/65)
         dx, dy = LANES[name]
+        on_apron = berths and hypot(x-HUB[0], y-HUB[1]) < 90
+        if on_apron:
+            dx = berths.get(name, dx)
         x, y = x+dx*spread, y+dy*spread
-        close = [a for a, b in points.values() if abs(y-b) < 22]
+        # Include the nameplate in the handoff clearance.
+        width, height = (36, 58) if on_apron else (37, 22)
+        close = [a for a, b in points.values() if abs(y-b) < height]
         if close:
             choices = [x] + [a+shift for a in close for shift in (-38, 38)]
-            x = min((u for u in choices if 20 < u < 940 and all(abs(u-a) > 37 for a in close)),
+            x = min((u for u in choices if 20 < u < 940 and all(abs(u-a) > width for a in close)),
                     key=lambda u: abs(u-x))
         points[name] = (x, y)
     return points
+
+
+def handoff(c, frame, points, t):
+    """Trace only the moving part. A stopped carrier keeps the load in place."""
+    op = getattr(frame, "recovery", None)
+    if not op:
+        return None
+    leg = {"Carrying": ("Salvage", "Foundry"), "Repairing": ("Fuse", "Mine"),
+           "Replacing": ("Panel", op.donor)}.get(op.stage)
+    if not leg:
+        return None
+    load, target = leg
+    for name, unit in frame.units.items():
+        if unit.load != load or not unit.online or unit.job != "To " + target:
+            continue
+        start, end = points[name], DOCK[target]
+        dx, dy = end[0]-start[0], end[1]-start[1]
+        length = hypot(dx, dy)
+        if length < 24:
+            return None
+        x, y = dx/length, dy/length
+        line(c, BLACK, 7, start, end, alpha=.7)
+        line(c, CARGO[load], 3, start, end)
+        for step in range(20, int(length)-8, 38):
+            distance = step + (t*12) % 38
+            if distance > length-5:
+                break
+            a, b = lerp(start, end, distance/length)
+            arrow = ((a-6*x-5*y, b-6*y+5*x), (a, b), (a-6*x+5*y, b-6*y-5*x))
+            line(c, BLACK, 5, *arrow)
+            line(c, CARGO[load], 2.5, *arrow)
+        return name
+    return None
 
 
 def crew(c, player):
@@ -211,7 +293,8 @@ def crew(c, player):
     before, after = positions(prev, lengths), positions(f, lengths)
     points = {name: lerp(before[name], after[name], t-f.t+1) for name in f.units}
     unit = f.units[player.selected]
-    if unit.job.startswith("To "):
+    carrier = handoff(c, f, points, t)
+    if unit.job.startswith("To ") and player.selected != carrier:
         target = unit.job[3:]
         via = [HUB] if unit.road not in ("Foundry", target) and target != "Foundry" else []
         path = [points[player.selected], *via, DOCK[target]]
@@ -229,7 +312,7 @@ def crew(c, player):
         a, b = before[name], after[name]
         stride = sin(t*tau*1.5) if a != b else 0
         robot(c, x, y, name, unit, -1 if b[0] < a[0] else 1, stride, name == player.selected)
-        if unit.online and unit.job.partition(" ")[0] in ("Weld", "Repair", "Start"):
+        if unit.online and unit.job.partition(" ")[0] in ("Weld", "Repair", "Start", "Unbolt", "Refit"):
             for i in range(7):
                 u = (t*2+i/7) % 1
                 dot(c, x+8+u*19*sin(i*4), y-15-34*u*(1-u), 1.7*(1-u), GOLD if i%2 else WHITE)

@@ -28,6 +28,10 @@ pub enum Action {
     Restock,
     Equip,
     Maintain(Site),
+    Unbolt(Site),
+    Refit,
+    GetRack,
+    Train,
 }
 
 use Action::*;
@@ -50,7 +54,9 @@ impl Action {
                         (Drop(_), Unit::Ada) | (Weld(_), Unit::Kit) | (Start(_), Unit::Sol)
                     )
             }
-            Pack | Deliver => unit == Unit::Ada,
+            Unbolt(_) | Refit => unit == Unit::Kit,
+            GetRack | Train => unit == Unit::Dex,
+            Pack | Deliver => matches!(unit, Unit::Ada | Unit::Dex),
             Equip | Restock | Maintain(Mine | Pump | Solar | Still) => {
                 matches!(unit, Unit::Sol | Unit::Kit)
             }
@@ -62,13 +68,14 @@ impl Action {
     pub(crate) fn site(self) -> Option<Site> {
         match self {
             Travel(_) | Wait(_) => None,
-            Recharge | TopUp(_) | Refill | Unload | Collect | Fetch | Equip | Restock => {
-                Some(Foundry)
-            }
+            Recharge | TopUp(_) | Refill | Unload | Collect | Fetch | Equip | Restock | Refit
+            | GetRack => Some(Foundry),
+            Train => Some(Workshop),
             Pack => Some(Garden),
             Deliver => Some(Quarters),
             Recover => Some(Pump),
-            Connect(site) | Drop(site) | Weld(site) | Start(site) | Maintain(site) => Some(site),
+            Connect(site) | Drop(site) | Weld(site) | Start(site) | Maintain(site)
+            | Unbolt(site) => Some(site),
             Excavate => Some(Mine),
             Build | Commission => Some(Hab),
             Repair => Some(Relay),
@@ -326,11 +333,13 @@ impl World {
         }
         let valid = match a {
             Drop(_) | Weld(_) | Start(_) | Pack | Deliver | Restock | Equip | Maintain(_)
+            | Unbolt(_) | Refit | GetRack | Train
                 if self.campaign.is_some() =>
             {
                 true
             }
-            Pack | Deliver | Restock | Equip | Maintain(_) => false,
+            Pack | Deliver | Restock | Equip | Maintain(_) | Unbolt(_) | Refit | GetRack
+            | Train => false,
             Travel(goal) => r.pos != Point::at(goal),
             TopUp(target) => {
                 self.colony.is_some()
@@ -470,17 +479,19 @@ impl World {
                 notes.push((Channel::Crew, "Ada collected a panel.".into()));
             }
             Drop(_) | Weld(_) | Start(_) | Pack | Deliver | Restock | Equip | Maintain(_)
+            | Unbolt(_) | Refit | GetRack | Train
                 if self.campaign.is_some() =>
             {
                 self.campaign.as_mut().unwrap().apply(
                     request,
                     r,
                     &mut self.panels,
-                    &mut self.colony.as_mut().unwrap().food,
+                    self.colony.as_mut().unwrap(),
                     notes,
                 );
             }
-            Pack | Deliver | Restock | Equip | Maintain(_) => {
+            Pack | Deliver | Restock | Equip | Maintain(_) | Unbolt(_) | Refit | GetRack
+            | Train => {
                 unreachable!("admitted only in a campaign")
             }
             Drop(s) => {

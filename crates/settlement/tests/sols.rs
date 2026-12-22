@@ -117,3 +117,34 @@ fn blackout_brief_uses_only_received_information_and_our_sent_orders() {
         success("--sols 7 --seed 7 --brief 0")
     );
 }
+
+#[test]
+fn adviser_does_not_see_the_hidden_cut_or_future_replacement() {
+    let request = "--sols 1 --seed 2 --at 1:reuse --at 1:-dex --at 800:+dex";
+    let brief = |t| success(&format!("{request} --brief {t}"));
+    assert!(brief(744).contains("Garden Removing"));
+    assert!(!brief(744).contains("Harvests paused"));
+    assert!(brief(745).contains("Garden Carrying"));
+    assert!(brief(745).contains("Harvests paused"));
+    assert_eq!(
+        brief(745),
+        success(&format!("{request} --brief 745 --at 737:-kit"))
+    );
+    assert!(brief(876).contains("Garden Restored"));
+    assert!(brief(876).contains("131 min missing"));
+}
+
+#[test]
+fn recovery_inputs_respect_the_radio_and_cli_modes() {
+    let report = success("--sols 1 --seed 2 --at 1:-dex --at 800:+dex --at 596:reuse");
+    assert_eq!(report.matches("Reuse order expired").count(), 2);
+    assert_eq!(report.matches("repairs=0").count(), 2);
+    for args in [
+        "--sols 1 --plans --brief 1",
+        "--sols 1 --at 1:strip-hab",
+        "--at 1:train",
+        "--colony --at 155:reuse",
+    ] {
+        assert_eq!(launch(args).status.code(), Some(2), "{args}");
+    }
+}

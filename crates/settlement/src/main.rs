@@ -20,8 +20,8 @@ use std::fmt::Write;
 use worker::Action;
 use world::*;
 
-const HELP: &str = "settlement --sols 1..14 [--seed N] [--calm] [--lag 0..20] [--trace | --frames | --brief MINUTE]
-           [--at MINUTE:grow|secure|guard|normal|echo|+worker|-worker]...
+const HELP: &str = "settlement --sols 1..14 [--seed N] [--calm] [--lag 0..20] [--trace | --frames | --brief MINUTE | --plans]
+           [--at MINUTE:grow|secure|guard|normal|reuse|standby|garden-only|still-only|protect|train|echo|+worker|-worker]...
 settlement [--trace | --frames | --sweep] [--lag 0..20] [--fault 1..152|off]
            [--reserve 0..48] [--repair 1..32] [--at MINUTE:COMMAND]...
            [--colony [--rehearse | --brief 152..392] [--freeze 153..392|off] [--silence 0..120] [--no-adviser]]

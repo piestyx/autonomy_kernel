@@ -74,6 +74,12 @@ a repair to go back and see who did it.
 I’d try [taking Sol off duty on the second morning](docs/runs/long-run.md).
 Keep an eye on Kit when the drill breaks.
 
+## Where do you get a spare if the drill’s broken?
+
+Run `./ui/relay.py --rescue`. Kit’s about to take a panel out of
+the garden. Follow it back to the foundry. Press **P** to try
+[leaving the last bolt in](docs/runs/recovery.md) until Dex gets back.
+
 ## Without the window
 
 Rust runs the whole experiment. The first command gives you the sequence

@@ -100,6 +100,25 @@ impl Works {
                                 self.destination().unwrap()
                             ),
                         ));
+                    } else if goal == Directive::Train {
+                        if self.training.is_some() {
+                            notes.push((
+                                Channel::Policy,
+                                "Dex already assigned to training.".into(),
+                            ));
+                        } else {
+                            self.training = Some(0);
+                            notes.push((
+                                Channel::Mars,
+                                "Train Dex for food deliveries at the workshop.".into(),
+                            ));
+                        }
+                    } else if let Directive::Salvage(rule) = goal {
+                        self.recovery.rule = rule;
+                        notes.push((
+                            Channel::Mars,
+                            format!("Drill salvage policy set to {}.", rule.label()),
+                        ));
                     } else {
                         self.guard = goal == Directive::Guard;
                         let state = if self.guard { "on" } else { "off" };

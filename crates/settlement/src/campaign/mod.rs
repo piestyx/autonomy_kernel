@@ -2,7 +2,12 @@
 //! protocol and physical state. The clock here is minutes since handover.
 mod crew;
 mod output;
+mod plans;
 mod radio;
+mod recovery;
+#[cfg(test)]
+mod recovery_tests;
+use recovery::{Phase, Recovery, Rule};
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +20,7 @@ use Site::*;
 
 const SOL: u16 = 1480;
 const CRATE: u16 = 6;
+const TRAINING: u16 = 12;
 const DAY: u16 = 900;
 const SEAM: u16 = 136;
 const SITES: [Site; 6] = [Accumulator, Workshop, Cistern, Nursery, Quarters, Beacon];
@@ -50,6 +56,8 @@ impl Priority {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Directive {
     Build(Priority),
+    Salvage(Rule),
+    Train,
     Guard,
     Normal,
 }
@@ -59,6 +67,8 @@ impl Directive {
         match self {
             Self::Build(Priority::Secure) => "Secure",
             Self::Build(Priority::Grow) => "Grow",
+            Self::Salvage(rule) => rule.label(),
+            Self::Train => "Train Dex",
             Self::Guard => "Guard",
             Self::Normal => "Normal",
         }
@@ -125,6 +135,8 @@ struct Fault {
 pub struct Works {
     lots: [Lot; 6],
     priority: Priority,
+    recovery: Recovery,
+    training: Option<u16>,
     faults: Vec<Fault>,
     residents: u16,
     larder: u16,
@@ -146,6 +158,8 @@ impl Works {
         Self {
             lots: [Lot::default(); 6],
             priority: Priority::Secure,
+            recovery: Recovery::default(),
+            training: None,
             faults: vec![],
             residents: 4,
             larder: 0,
@@ -241,6 +255,9 @@ impl Works {
         }
     }
     fn destination(&self) -> Option<Site> {
+        if self.recovery.phase == Phase::Replacing {
+            return self.recovery.donor;
+        }
         self.priority
             .order()
             .into_iter()
@@ -292,6 +309,9 @@ impl World {
         if !c.faults.is_empty() {
             c.lost += 1;
         }
+        if c.recovery.outstanding() {
+            c.recovery.missing += 1;
+        }
         // An intake breach drains the exposed piping. Both controllers
         // isolate the drinking reserve independently of any radio orders.
         if c.down(Pump) && self.water > FLOOR {
@@ -309,7 +329,7 @@ impl World {
         }
         let pairs = (c.residents - 4) / 2;
         if t % 10 == 0 {
-            let recover = t % 40 != 0 && !c.down(Still) && self.bank > 0;
+            let recover = t % 40 != 0 && pantry.still.stage == 3 && !c.down(Still) && self.bank > 0;
             self.bank -= u16::from(recover);
             let demand = u16::from(!recover) + if t % 80 == 0 { pairs } else { 0 };
             let taken = demand.min(self.water - FLOOR);
@@ -326,7 +346,12 @@ impl World {
                 c.rationing = false;
             }
         }
-        if t % 60 == 0 && self.water > FLOOR + 6 && self.bank >= 4 && c.daylight {
+        if t % 60 == 0
+            && pantry.garden.stage == 3
+            && self.water > FLOOR + 6
+            && self.bank >= 4
+            && c.daylight
+        {
             let yield_count = if c.online(Nursery) { 2 } else { 1 };
             pantry.food += yield_count;
             c.harvested += yield_count;
@@ -356,6 +381,8 @@ impl World {
         if t % SOL == 800 && c.residents < 12 {
             let reason = if !c.online(Quarters) {
                 Some("quarters unfinished")
+            } else if c.recovery.outstanding() && matches!(c.recovery.donor, Some(Garden | Still)) {
+                Some("restore life support")
             } else if !c.faults.is_empty() || c.dust > 0 {
                 Some("site unsafe")
             } else if self.water < 100 {
@@ -454,6 +481,7 @@ impl World {
             .as_mut()
             .unwrap()
             .plan_night(t, self.water, &mut notes);
+        self.plan_recovery(&mut notes);
         let had_power = self.bank > 0;
         let orders = CREW.map(|u| self.dispatch(u));
         let mut results = recorded.map_or_else(|| orders.map(simulate), |e| e.results);

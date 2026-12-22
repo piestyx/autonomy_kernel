@@ -118,6 +118,8 @@ the travel time. A blackout can still hold up a zero-delay order.
 `grow`, `secure`, `guard` and `normal` are radio orders. Taking a
 worker out of service or restoring one changes both runs immediately.
 
-The last example is the one I haven’t found a way out of. The drill
-fails before Dex mines the first crate. Sol needs a spare to fix it.
-Guess where the ore for the spare is.
+In the last example the drill fails before Dex mines the first crate.
+Sol needs a spare to fix it. Guess where the ore for the spare is.
+
+I’d missed something. Kit’s already put four panels into the garden
+and the still. [What if we take one out?](recovery.md)

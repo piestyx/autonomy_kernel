@@ -3,6 +3,7 @@ from console import Console, WIDTH, HEIGHT, SOURCES, TRACK_X, TRACK_W
 from basin import COLOURS
 from frontier import Frontier
 from mission import BRANCHES
+from tour import CASES, PLANS
 from paint import (BLACK, BG, PANEL, LIFT, LINE, WHITE, PALE, SUB, MINT, GOLD,
                    RED, BLUE, dot, line, rect, label)
 
@@ -34,6 +35,8 @@ class TourView(Console):
         self.crew(c)
         if self.p.help:
             self.guide(c)
+        elif self.p.plans is not None:
+            self.plans(c)
         elif self.p.journal is not None:
             self.journal(c)
 
@@ -49,10 +52,31 @@ class TourView(Console):
             rect(c, x, 502, 1, 35, LINE)
         label(c, 322, 514, f"{f.opens} of 6 sites online", 15, MINT, True)
         label(c, 322, 534, f"{f.fitted} panels fitted   /   {f.repairs} repairs", 13, PALE)
-        if f.faults:
+        op = f.recovery
+        if op and op.stage not in ("Idle", "Restored"):
+            title = "DRILL RECOVERY   /   " + op.stage.upper()
+            detail = {
+                "Blocked": "No safe source or qualified technician",
+                "Ready": f"Kit waiting for Dex   ·   {op.donor} still running",
+                "Removing": f"Kit   ·   {op.donor} panel   ·   {op.progress}/{op.need} bolts",
+                "Carrying": f"Kit   ·   {op.donor} panel to the foundry",
+                "Refitting": f"Kit   ·   making a spare   ·   {op.progress}/{op.need}",
+                "Spare": "Spare ready at the foundry",
+                "Repairing": f"{op.donor} panel for drill   ·   {f.work} min work left",
+                "Replacing": f"Ada   ·   replace {op.donor} panel   ·   {f.t-op.since}m out",
+                "Welding": f"Kit   ·   rebuild {op.donor}   ·   {op.progress}/{op.need} welds",
+                "Starting": f"Sol   ·   restart {op.donor}",
+            }[op.stage]
+            colour = RED if op.stage == "Blocked" else GOLD
+        elif f.faults:
             title = "OFFLINE   /   " + ", ".join(f.faults)
             detail = f"Repair authorised   /   {f.work} min work left" if f.work else "Waiting for repair authority"
             colour = RED
+        elif p.selected == "Dex" and f.training:
+            done, need = f.training
+            title = "BACKUP CARRIER   /   DEX"
+            detail = ("Ready for food deliveries" if f.units["Ada"].online else "Covering Ada’s food route") if done == need else f"Workshop training   ·   {done}/{need} min complete"
+            colour = MINT if done == need else GOLD
         elif f.target != "-":
             site = f.sites[f.target]
             title = "NEXT DELIVERY   /   " + f.priority.upper()
@@ -84,6 +108,9 @@ class TourView(Console):
             if ch in ("Gate", "Lab", "Grid", "Local", "Mars"):
                 col = RED if "failed" in msg else SOURCES.get(ch, PALE)
                 rect(c, pos(t)-1, 666, 2, 18, col)
+        for t in m.handoffs[p.branch]:
+            if start < t <= end:
+                dot(c, pos(t), 666, 3, GOLD)
         for t, _ in p.settings.inputs:
             if start < t <= end:
                 dot(c, pos(t), 675, 4, BLUE)
@@ -107,6 +134,9 @@ class TourView(Console):
         rect(c, 16, 720, 960, 124, PANEL, 8)
         label(c, 32, 746, "SOL LOG", 13, PALE, True, mono=True)
         label(c, 127, 746, "Panels fitted   /   minutes offline", 13, SUB)
+        if p.upcoming_handoff() is not None:
+            self.button(c, 395, 727, 139, 26, "Next handover", ("handoff",), size=13)
+        self.button(c, 542, 727, 188, 26, "Recovery plans   P", ("plans",), True, BLUE, 13)
         if m.count < 14:
             self.button(c, 738, 727, 91, 26, "+1 sol", ("extend",), size=13)
         self.button(c, 837, 727, 124, 26, "Next incident", ("incident",), size=13)
@@ -126,7 +156,7 @@ class TourView(Console):
                   14, GOLD if active else PALE, True)
             if current > start:
                 a, b = p.frames[start], p.frames[current]
-                details = f"{b.fitted-a.fitted} / {b.lost-a.lost}m"
+                details = f"{b.installed-a.installed} / {b.lost-a.lost}m"
                 colour = RED if b.ration > a.ration or b.hungry > a.hungry else MINT
                 if compact:
                     label(c, x+118, y+22, details, 13, colour, True, "right")
@@ -254,7 +284,7 @@ class TourView(Console):
             colour = RED if b.ration > a.ration or b.hungry > a.hungry else MINT
             rect(c, 138, y+4, 3, 25, GOLD if day == i else colour, 2)
             opened = [site for site in b.sites if b.sites[site].active and not a.sites[site].active]
-            for x, val in zip((151, 202, 260), (i+1, b.fitted-a.fitted, str(b.lost-a.lost)+"m")):
+            for x, val in zip((151, 202, 260), (i+1, b.installed-a.installed, str(b.lost-a.lost)+"m")):
                 label(c, x, y+22, str(val), 15, WHITE if day == i else PALE, True, mono=True)
             label(c, 339, y+22, ", ".join(opened) or "—", 13, MINT if opened else SUB, limit=155)
         rect(c, 519, 188, 1, 530, LINE)
@@ -282,7 +312,12 @@ class TourView(Console):
             label(c, 620, y+23, ch, 14, SOURCES.get(ch, SUB), True)
             label(c, 718, y+23, msg, 14, WHITE, limit=493)
         remaining = ", ".join(b.faults) if b.faults else "None"
-        label(c, 548, 708, f"Outstanding faults   /   {remaining}", 15, RED if b.faults else PALE, True)
+        label(c, 548, 708, f"Outstanding faults   /   {remaining}", 15, RED if b.faults else PALE, True, limit=340)
+        if b.recovery and b.recovery.donor != "-":
+            lost = b.recovery.missing - (a.recovery.missing if a.recovery else 0)
+            if lost or b.recovery.stage not in ("Restored", "Idle"):
+                label(c, 1218, 708, f"{b.recovery.donor}   /   {b.recovery.stage}   ·   {lost}m missing this sol",
+                      14, GOLD, True, "right", limit=318)
         rect(c, 139, 727, 1082, 1, LINE)
         other = "Earth" if p.branch == "Local" else "Local"
         alt = m.frames[other][f.t]
@@ -315,10 +350,71 @@ class TourView(Console):
             ("05    Bring people down",
              "At minute 800 two can land with stocked quarters, 100 water, 18 food,",
              "clear weather and no active faults. New arrivals consume supplies too."),
-            ("06    Change the experiment",
-             "Service changes apply on both branches next minute. Seed, link and weather",
-             "edits recalculate both histories. Calm removes storms and equipment failures.")]):
+            ("06    Recovery plans   /   P",
+             "Compare salvage and food delivery training. Pick a row to replay the trial.",
+             "Worker changes apply next minute on both runs. Calm removes storms and faults.")]):
             y = 204+i*85
             label(c, 317, y, title, 16, GOLD, True)
             label(c, 317, y+24, a, 16, PALE)
             label(c, 317, y+46, b, 16, PALE)
+
+    def plans(self, c):
+        self.targets.clear()
+        p = self.p
+        case, settings, rows = p.plans
+        rect(c, 0, 0, WIDTH, HEIGHT, BLACK, alpha=.87)
+        rect(c, 65, 38, 1230, 784, PANEL, 14)
+        label(c, 105, 91, "Recovery plans", 27, WHITE, True)
+        label(c, 345, 89, "REHEARSAL    /    ORDERS AT T1", 14, GOLD, True, mono=True)
+        for i, name in enumerate(BRANCHES):
+            self.button(c, 815+154*i, 61, 145, 40, name+" control", ("branch", name),
+                        p.branch == name, (MINT, BLUE)[i])
+        self.button(c, 1140, 61, 114, 40, "Close", ("plans",))
+        for i, (title, *_) in enumerate(CASES):
+            self.button(c, 105+232*i, 123, 221, 39, title, ("scenario", i), i == case, GOLD, 15)
+        label(c, 105, 194, CASES[case][1], 16, WHITE, True)
+        label(c, 1254, 194, f"{settings.sols} sol{'s' if settings.sols != 1 else ''}   /   seed {settings.seed}   /   {settings.lag}m each way",
+              14, SUB, True, "right")
+        xs = (119, 362, 491, 609, 723, 802, 886, 980, 1086, 1163)
+        titles = ("ORDER", "DONOR", "RESTORED", "FITTED", "PEOPLE", "FOOD", "WATER", "OFFLINE", "CUTS", "MISSED")
+        fields = ("donor", "restored", "panels", "residents", "food", "water", "outage", "cuts", "missed")
+        for x, title in zip(xs, titles):
+            label(c, x, 236, title, 13, SUB, True, mono=True, align="left" if x < 400 else "centre")
+        for i, (key, title) in enumerate(PLANS.items()):
+            y = 249+39*i
+            row = rows[key, p.branch]
+            action = ("plan", key)
+            self.targets.append((105, y, 1149, 36, action))
+            rect(c, 105, y, 1149, 36, LINE if self.hover == action else LIFT, 6, 1 if i%2 == 0 else .73)
+            label(c, xs[0], y+24, title, 16, WHITE, True)
+            for x, field in zip(xs[1:], fields):
+                value = row[field]
+                col = PALE
+                if field in ("missed", "cuts"):
+                    col = RED if int(value) else MINT
+                if field == "restored" and value != "-":
+                    value, col = "T"+value, MINT
+                if field == "outage":
+                    value += "m"
+                if field == "donor" and value != "-":
+                    col = GOLD
+                label(c, x, y+24, "—" if value == "-" else value, 15, col, True,
+                      "left" if field == "donor" else "centre", field != "donor")
+            label(c, 1235, y+24, "›", 20, GOLD, True, "right")
+        label(c, 105, 556, "Select a row to replay it. Fitted counts expansion panels. Cuts and missed meals cover the whole run.", 15, PALE)
+        label(c, 105, 583, "The crew try unfinished work first. Training Dex at the workshop costs one panel and lets him move food if Ada stops.", 15, PALE)
+        rect(c, 104, 609, 1150, 1, LINE)
+        f = p.now
+        label(c, 105, 645, "SEND TO CURRENT RUN", 15, BLUE, True, mono=True)
+        label(c, 341, 645, f"T{f.t}    /    {p.branch} view", 15, PALE, True)
+        state = f.recovery.mode if f.recovery else "Protect"
+        policy = {"Protect":"Leave intact", "Reuse":"Crew chooses", "Standby":"Wait for Dex", "GardenOnly":"Garden only", "StillOnly":"Still only"}[state]
+        skill = "Not trained" if not f.training else ("Ready" if f.training[0] == f.training[1] else "Training ordered")
+        label(c, 1254, 645, f"On Mars    /    {policy}     ·     Dex    /    {skill}", 15, WHITE, True, "right")
+        if f.t < p.mission.end:
+            for i, (key, title) in enumerate(list(PLANS.items())[:6]):
+                self.button(c, 105+193*i, 668, 184, 40, title, ("order", key), False, BLUE, 15)
+            label(c, 105, 741, f"Send at T{f.t+1} on both runs. Orders expire after 60 minutes in transit. Leave intact stops new removals.", 15, PALE)
+            label(c, 105, 770, "Once a panel is off, the crew keep working on the repair and replacement.", 15, SUB)
+        else:
+            label(c, 105, 700, "Run complete. Rewind to send an order, or choose a rehearsal above.", 17, PALE)
