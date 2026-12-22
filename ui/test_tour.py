@@ -115,3 +115,53 @@ class TourTests(unittest.TestCase):
         self.assertEqual(p.now.recovery, checkpoint.recovery)
         self.assertEqual(p.now.training, checkpoint.training)
         self.assertEqual(p.now.units, checkpoint.units)
+
+    def test_lifeline_follows_the_helper_and_audits_the_decision_before_it_failed(self):
+        from tour import RESCUES
+        p = TourPlayer(RESCUES[3][2])
+        view = TourView(p)
+        image = cairo.ImageSurface(cairo.FORMAT_RGB24, WIDTH, HEIGHT)
+        p.seek(510)
+        p.next_incident()
+        self.assertEqual(p.now.t, 511)
+        self.assertEqual(p.now.assessment.rows[0].verdict, "Wait")
+        self.assertEqual(p.now.permitted, ("Kit",))
+        self.assertEqual(p.mission.frames["Earth"][511].permitted, ())
+        for t in (657, 665, 666.75, 668, 673.5, 680, 689, 693):
+            p.time = t
+            view.draw(cairo.Context(image))
+            self.assertEqual(view.hit(1250, 258), ("lifeline",))
+        self.assertEqual(p.now.saved, 2)
+        self.assertEqual(p.frames[668].sos, ("Kit", "Ada"))
+        self.assertEqual(p.frames[668].sortie.helper, "Dex")
+        p.seek(665)
+        p.lifeline = True
+        p.next_incident()
+        self.assertEqual(p.now.t, 668)
+        p.audit = 643
+        p.seek(802)
+        view.draw(cairo.Context(image))
+        self.assertIsNone(view.hit(1250, 258))
+        self.assertIn(("jump", 643), [target[-1] for target in view.targets])
+        self.assertEqual(p.frames[p.audit].assessment.rows[1].eta, 32)
+        self.assertEqual(p.now.spent, 43)
+
+    def test_rescue_comparisons_open_the_exact_branch_with_later_orders_intact(self):
+        p = TourPlayer(Schedule(sols=1, seed=33, inputs=[
+            (1, "rapid"), (511, "strand-kit"), (668, "strand-ada"), (800, "stand-down")]))
+        p.seek(657)
+        p.rehearse(0, rescue=True)
+        view = TourView(p)
+        view.draw(cairo.Context(cairo.ImageSurface(cairo.FORMAT_RGB24, WIDTH, HEIGHT)))
+        self.assertEqual(view.hit(235, 400), ("rescue_run", "triage", "Local"))
+        self.assertEqual(view.hit(1160, 140), ("scenario", 5))
+        for (policy, crew), row in p.rescue_trials[2].items():
+            trial = p.play_rescue(policy, crew)
+            self.assertEqual((trial.now.t, trial.branch), (657, crew))
+            self.assertIn((800, "stand-down"), trial.settings.inputs)
+            f = trial.frames[-1]
+            self.assertEqual([f.saved, len(f.sos), f.down, f.spent, f.fitted, f.residents,
+                              f.food, f.water, f.lost, f.ration, f.hungry],
+                             [int(row[key]) for key in ("saved", "open", "lost", "spent", "panels",
+                                                         "residents", "food", "water", "outage",
+                                                         "cuts", "missed")])

@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Run with /usr/bin/python3 ui/relay.py from a Linux desktop."""
 import argparse
+from copy import deepcopy
 import subprocess
 import sys
 import time
@@ -10,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
 from console import Console, WIDTH, HEIGHT
 from mission import Player, Settings
-from tour import CASES, Schedule, TourPlayer, with_plan
+from tour import CASES, RESCUES, Schedule, TourPlayer, with_plan
 from tour_view import TourView
 
 
@@ -87,7 +88,7 @@ class Window(Gtk.Window):
     def key(self, widget, e):
         action = {"space":"play", "Left":"prev", "Right":"next", "Tab":"switch",
                   "r":"rerun", "question":"help", "h":"help", "Home":"start",
-                  "End":"end", "Escape":"escape", "j":"journal", "p":"plans"}.get(Gdk.keyval_name(e.keyval))
+                  "End":"end", "Escape":"escape", "j":"journal", "p":"plans", "l":"lifeline"}.get(Gdk.keyval_name(e.keyval))
         if action:
             self.act(action)
             return True
@@ -99,6 +100,32 @@ class Window(Gtk.Window):
         if p.help:
             if action in ("escape", "help"):
                 p.help = False
+        elif tour and p.rescue_trials is not None:
+            if action in ("escape", "rescue_trials"):
+                p.rescue_trials = None
+            elif action == "scenario":
+                p.rehearse(args[0], rescue=True)
+            elif action == "rescue_run":
+                self.view.p = p.play_rescue(*args)
+        elif tour and p.lifeline:
+            if action in ("escape", "lifeline", "branch", "switch", "order", "jump"):
+                p.audit = None
+            if action == "audit":
+                p.audit = args[0]
+                p.seek(p.audit + 159)
+            elif action in ("escape", "lifeline"):
+                p.lifeline = False
+            elif action == "rescue_trials":
+                p.rehearse(0 if any(cmd.startswith("strand-") for _, cmd in p.settings.inputs) else 1,
+                           rescue=True)
+            elif action == "order":
+                p.intervene(args[0])
+                if args[0].startswith("strand-"):
+                    p.selected = args[0][7:].title()
+            elif action in ("branch", "switch"):
+                p.select(args[0] if args else ("Local" if p.branch == "Earth" else "Earth"))
+            elif action == "jump":
+                p.seek(args[0])
         elif tour and p.plans is not None:
             if action in ("escape", "plans"):
                 p.plans = None
@@ -148,6 +175,8 @@ class Window(Gtk.Window):
                 self.view = TourView(TourPlayer(Schedule()))
         elif action == "mode":
             self.view = Console(Player(Settings(colony=not (tour or p.settings.colony))))
+        elif tour and action == "lifeline":
+            p.lifeline, p.playing = True, False
         elif tour and action == "plans":
             p.rehearse(0 if p.settings.inputs else 1)
         elif tour and action == "handoff":
@@ -222,6 +251,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--colony", action="store_true")
+    mode.add_argument("--lifeline", action="store_true", help="watch a rescue go wrong on the workshop road")
     mode.add_argument("--rescue", action="store_true", help="watch Kit recover the first drill spare")
     mode.add_argument("--sols", type=int, choices=range(1, 15))
     parser.add_argument("--seed", type=int, help="weather seed for --sols")
@@ -233,6 +263,8 @@ if __name__ == "__main__":
     if not Gtk.init_check()[0]:
         sys.exit("No GTK display. For a headless run use cargo run -q -p settlement -- --trace")
     settings = Schedule(sols=args.sols, inputs=args.at) if args.sols else None
+    if args.lifeline:
+        settings = deepcopy(RESCUES[3][2])
     if args.rescue:
         settings = with_plan(CASES[1][2], "reuse")
     if args.seed is not None:
@@ -241,6 +273,11 @@ if __name__ == "__main__":
         window = Window(colony=args.colony, schedule=settings)
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.returncode)
+    if args.lifeline:
+        p = window.view.p
+        p.selected, p.speed = RESCUES[3][4], 1
+        p.seek(RESCUES[3][3])
+        p.play()
     if args.rescue:
         p = window.view.p
         p.selected, p.speed = "Kit", 2

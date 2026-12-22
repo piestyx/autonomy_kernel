@@ -3,7 +3,8 @@ from console import Console, WIDTH, HEIGHT, SOURCES, TRACK_X, TRACK_W
 from basin import COLOURS
 from frontier import Frontier
 from mission import BRANCHES
-from tour import CASES, PLANS
+from tour import CASES, PLANS, POLICIES, RESCUES
+from lifeline import draw_lifeline
 from paint import (BLACK, BG, PANEL, LIFT, LINE, WHITE, PALE, SUB, MINT, GOLD,
                    RED, BLUE, dot, line, rect, label)
 
@@ -35,6 +36,10 @@ class TourView(Console):
         self.crew(c)
         if self.p.help:
             self.guide(c)
+        elif self.p.rescue_trials is not None:
+            self.rescues(c)
+        elif self.p.lifeline:
+            draw_lifeline(self, c)
         elif self.p.plans is not None:
             self.plans(c)
         elif self.p.journal is not None:
@@ -53,7 +58,20 @@ class TourView(Console):
         label(c, 322, 514, f"{f.opens} of 6 sites online", 15, MINT, True)
         label(c, 322, 534, f"{f.fitted} panels fitted   /   {f.repairs} repairs", 13, PALE)
         op = f.recovery
-        if op and op.stage not in ("Idle", "Restored"):
+        if f.sos:
+            flight = f.sortie
+            title, colour = "SOS   /   " + ", ".join(f.sos).upper(), RED
+            if flight:
+                title = f"{flight.helper} → {flight.victim}   /   {flight.method}   ·   {flight.phase}".upper()
+                detail = f"{f.units[flight.helper].job}   ·   {f.spent} power used   ·   L for decisions"
+                colour = GOLD
+            elif f.policy == "StandDown":
+                detail = "Rescues on hold   ·   L for orders"
+            elif not f.permitted:
+                detail = "Waiting for clearance from Earth"
+            else:
+                detail = f.assessment.reason if f.assessment else "Waiting for a helper"
+        elif op and op.stage not in ("Idle", "Restored"):
             title = "DRILL RECOVERY   /   " + op.stage.upper()
             detail = {
                 "Blocked": "No safe source or qualified technician",
@@ -193,7 +211,7 @@ class TourView(Console):
         p = self.p
         rect(c, 990, 237, 354, 149, PANEL, 8)
         label(c, 1006, 262, "FIELD NOTES", 13, PALE, True, mono=True)
-        self.button(c, 1238, 244, 90, 26, "Journal", ("journal",), size=13)
+        self.button(c, 1196, 244, 132, 26, "Lifeline   L", ("lifeline",), bool(p.now.sos), GOLD, 13)
         events = p.mission.entries(p.branch, 0, p.now.t)
         if not events:
             label(c, 1006, 304, "Four settlers. Six building sites.", 16, WHITE, True)
@@ -295,7 +313,13 @@ class TourView(Console):
         summary = (f"{b.repairs-a.repairs} fixed   ·   {b.harvested-a.harvested} food grown   ·   "
                    f"{b.ration-a.ration} water cuts   ·   {b.hungry-a.hungry} missed meals")
         label(c, 548, 241, summary, 15, PALE)
-        label(c, 548, 270, f"Stored   /   {b.water} water   ·   {b.food} food ({b.larder} at quarters)   ·   {b.panels} panels", 15, PALE)
+        if b.down > a.down:
+            summary = f"{b.saved-a.saved} rescued   ·   {b.down-a.down} robot min lost   ·   {b.spent-a.spent} power used"
+            if b.sos:
+                summary += "   ·   SOS " + ", ".join(b.sos)
+            label(c, 548, 270, summary, 15, GOLD)
+        else:
+            label(c, 548, 270, f"Stored   /   {b.water} water   ·   {b.food} food ({b.larder} at quarters)   ·   {b.panels} panels", 15, PALE)
         entries = m.entries(p.branch, start, b.t)
         offset = min(p.events_offset, max(0, len(entries)-9))
         label(c, 548, 310, "SELECT AN ENTRY TO REVISIT IT", 13, GOLD, True, mono=True)
@@ -350,9 +374,9 @@ class TourView(Console):
             ("05    Bring people down",
              "At minute 800 two can land with stocked quarters, 100 water, 18 food,",
              "clear weather and no active faults. New arrivals consume supplies too."),
-            ("06    Recovery plans   /   P",
-             "Compare salvage and food delivery training. Pick a row to replay the trial.",
-             "Worker changes apply next minute on both runs. Calm removes storms and faults.")]):
+            ("06    Recovery plans   /   P      ·      Lifeline   /   L",
+             "P compares salvage and food training. L lets you strand a robot or review rescues.",
+             "Compare policies to replay a rescue with different orders. Changes affect both crews.")]):
             y = 204+i*85
             label(c, 317, y, title, 16, GOLD, True)
             label(c, 317, y+24, a, 16, PALE)
@@ -418,3 +442,44 @@ class TourView(Console):
             label(c, 105, 770, "Once a panel is off, the crew keep working on the repair and replacement.", 15, SUB)
         else:
             label(c, 105, 700, "Run complete. Rewind to send an order, or choose a rehearsal above.", 17, PALE)
+
+    def rescues(self, c):
+        self.targets.clear()
+        case, settings, rows = self.p.rescue_trials
+        rect(c, 0, 0, WIDTH, HEIGHT, BLACK, alpha=.87)
+        rect(c, 65, 38, 1230, 784, PANEL, 14)
+        label(c, 105, 91, "Compare rescue policies", 27, WHITE, True)
+        label(c, 520, 89, "FULL REPLAYS    /    ORDERS SENT AT T1", 14, GOLD, True, mono=True)
+        self.button(c, 1105, 61, 149, 40, "Back to Lifeline", ("rescue_trials",), size=15)
+        for i, (title, *_) in enumerate(RESCUES):
+            self.button(c, 105+193*i, 123, 184, 39, title, ("scenario", i), i == case, GOLD, 15)
+        label(c, 105, 202, RESCUES[case][1], 16, WHITE, True)
+        length = f"{settings.sols} sol{'s' if settings.sols > 1 else ''}"
+        label(c, 1254, 202, f"{length}   /   seed {settings.seed}   /   {settings.lag}m each way", 14, SUB, True, "right")
+        xs = (120, 280, 408, 492, 587, 674, 762, 860, 962, 1056, 1155)
+        titles = ("POLICY", "CONTROL", "SAVED", "OPEN", "LOST", "PACK", "FITTED", "PEOPLE", "OUTAGE", "CUTS", "MISSED")
+        fields = ("saved", "open", "lost", "spent", "panels", "residents", "outage", "cuts", "missed")
+        for x, title in zip(xs, titles):
+            label(c, x, 253, title, 13, SUB, True, mono=True, align="left" if x < 400 else "centre")
+        for i, (key, title) in enumerate(POLICIES.items()):
+            for j, branch in enumerate(BRANCHES):
+                y = 267+122*i+51*j
+                row = rows[key, branch]
+                action = ("rescue_run", key, branch)
+                self.targets.append((105, y, 1149, 47, action))
+                rect(c, 105, y, 1149, 47, LINE if self.hover == action else LIFT, 6, 1 if j == 0 else .73)
+                label(c, xs[0], y+30, title, 16, WHITE, True)
+                label(c, xs[1], y+30, branch, 16, (MINT, BLUE)[j], True)
+                for x, field in zip(xs[2:], fields):
+                    value, colour = row[field], PALE
+                    if field in ("missed", "cuts", "open"):
+                        colour = RED if int(value) else MINT
+                    if field in ("lost", "outage"):
+                        value += "m"
+                    label(c, x, y+30, value, 16, colour, True, "centre", True)
+                label(c, 1232, y+30, "›", 20, GOLD, True, "right")
+        label(c, 105, 663, "Select a row to watch that run. Press L to inspect what the crew knew at each decision.", 17, WHITE, True)
+        label(c, 105, 703, "Lost adds up the minutes each robot spent stranded. Pack counts charge spent by rescuers. Outage counts site downtime.", 15, PALE)
+        label(c, 105, 733, "Every row keeps the same weather and timed inputs, apart from the T1 rescue order. These results are hidden from the crew.", 15, PALE)
+        if not any(cmd.startswith("strand-") for _, cmd in settings.inputs):
+            label(c, 105, 779, "No breakdowns scheduled. Choose a case above or strand a worker in Lifeline.", 15, GOLD, True)

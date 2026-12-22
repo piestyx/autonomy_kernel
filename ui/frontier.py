@@ -202,11 +202,12 @@ def badge(c, site, frame, t, points):
         elif site == "Mine" and op.stage == "Repairing":
             text, colour = "MINE  REPAIR", CARGO["Fuse"]
     w = 16+len(text)*7.2
-    # Leave room for a worker crossing the site sign.
+    # Leave room for a worker crossing the site sign, including an SOS flag.
+    top = 73 if getattr(frame, "sos", ()) else 48
     shift = 95 if site == "Foundry" else 80
     for dx, dy in ((0, -74), (0, 44), (-shift, -74), (shift, -74), (0, -98)):
         if (w/2 < x+dx < 960-w/2 and y+dy > 11
-                and all(abs(x+dx-a) > w/2+19 or not b-48 < y+dy < b+34 for a, b in points.values())):
+                and all(abs(x+dx-a) > w/2+19 or not b-top < y+dy < b+34 for a, b in points.values())):
             x, y = x+dx, y+dy
             break
     else:
@@ -217,12 +218,39 @@ def badge(c, site, frame, t, points):
         rect(c, x-w/2+4, y+8, (w-8)*op.progress/op.need, 3, colour)
 
 
-def positions(frame, lengths):
+def free_lane(x, y, points, width=37, height=84):
+    """Use the nearest open lane, including space for the flag and name."""
+    close = [a for a, b in points.values() if abs(y-b) < height]
+    if not close:
+        return x
+    choices = [x] + [a+shift for a in close for shift in (-38, 38)]
+    return min((u for u in choices if 20 < u < 940 and all(abs(u-a) > width for a in close)),
+               key=lambda u: abs(u-x))
+
+
+def rescue_lanes(frame, frames):
+    """Reserve adjoining lanes when a helper reaches the casualty."""
+    call = getattr(frame, "sortie", None)
+    if not call:
+        return (), 0
+    a, b = frame.units[call.victim], frame.units[call.helper]
+    first = (call.victim,)
+    if (a.road, a.offset) == (b.road, b.offset):
+        first += (call.helper,)
+    # Keep the hitch pointing the same way on the final step home.
+    road = a.road
+    if frames and call.phase == "Bench":
+        road = frames[max(0, frame.t-call.work-1)].units[call.victim].road
+    return first, -1 if DOCK[road][0] > HUB[0] else 1
+
+
+def positions(frame, lengths, frames=None):
     # Place docked workers first. A passing worker can walk alongside them
     # without pushing a stationary worker around on the next frame.
     def travelling(name):
         unit = frame.units[name]
-        return unit.offset < lengths.get(unit.road, 0)
+        lane = side*berths.get(name, LANES[name][0]) if len(first) == 2 else 0
+        return unit.offset < lengths.get(unit.road, 0), lane
 
     # Keep the repairer on the mine side of the loading apron and put
     # Kit on the side nearest the donor. Use normal docks elsewhere.
@@ -231,8 +259,11 @@ def positions(frame, lengths):
     if op and op.donor in SITES and donor_stage(frame, op.donor):
         west = SITES[op.donor][0] < HUB[0]
         berths = {"Kit": -20, "Sol": -95} if west else {"Kit": 56, "Sol": -20}
+    first, side = rescue_lanes(frame, frames)
+    sos = getattr(frame, "sos", ())
     points = {}
-    for name in sorted(frame.units, key=travelling):
+    order = sorted((n for n in frame.units if n not in first), key=travelling)
+    for name in (*first, *order):
         unit = frame.units[name]
         dest = DOCK[unit.road]
         x, y = lerp(HUB, dest, unit.offset/(lengths.get(unit.road) or 1))
@@ -243,15 +274,87 @@ def positions(frame, lengths):
         if on_apron:
             dx = berths.get(name, dx)
         x, y = x+dx*spread, y+dy*spread
+        if first:
+            # Leave space for the hitch. Park any second casualty on the far
+            # side so the approaching helper can pass without covering it.
+            victim = frame.units[first[0]]
+            if name == first[0]:
+                if unit.offset or len(first) == 2:
+                    x = HUB[0] - side*max(55, (HUB[0]-x)*side)
+            elif name in first:
+                a, y = points[first[0]]
+                x = a + side*50
+            elif name in sos and (unit.road, unit.offset) == (victim.road, victim.offset):
+                x = points[first[0]][0]-38*side
         # Include the nameplate in the handoff clearance.
         width, height = (36, 58) if on_apron else (37, 22)
-        close = [a for a, b in points.values() if abs(y-b) < height]
-        if close:
-            choices = [x] + [a+shift for a in close for shift in (-38, 38)]
-            x = min((u for u in choices if 20 < u < 940 and all(abs(u-a) > width for a in close)),
-                    key=lambda u: abs(u-x))
-        points[name] = (x, y)
+        points[name] = (free_lane(x, y, points, width, 84 if sos else height), y)
     return points
+
+
+def lifeline(c, f, points, t):
+    """A dashed approach ends at the actual breakdown, even halfway up a road."""
+    call = getattr(f, "sortie", None)
+    if not call:
+        return
+    helper, victim = f.units[call.helper], f.units[call.victim]
+    a, b = points[call.helper], points[call.victim]
+    if call.phase == "Outbound":
+        via = (helper.offset and victim.offset
+               and (helper.road != victim.road or helper.job == "Home"))
+        path = (a, HUB, b) if via else (a, b)
+    elif call.phase == "Coupled":
+        path = (a, HUB)
+    else:
+        path = ()
+    if path:
+        c.save()
+        line(c, BLACK, 6, *path, alpha=.85)
+        c.set_dash([10, 5], -t*12)
+        line(c, MINT, 3, *path)
+        c.restore()
+
+    if call.phase == "Outbound":
+        return
+    # Both occupy the same recorded position once attached.
+    a, b = (a[0], a[1]-15), (b[0], b[1]-15)
+    mid = lerp(a, b, .5)
+    if call.phase == "Coupled":
+        line(c, BLACK, 7, a, b)
+        line(c, GOLD, 3, a, b)
+        dot(c, *mid, 5, BLACK)
+        dot(c, *mid, 3, WHITE)
+        x, y = points[call.victim]
+        rect(c, x-14, y-4, 28, 5, BLACK, 2)
+        for side in (-8, 8):
+            dot(c, x+side, y+1, 4, BLACK)
+            dot(c, x+side, y+1, 2, GOLD)
+    else:
+        # Bench work and jump starts use a live lead.
+        wire = (a, (mid[0], mid[1]+6), b)
+        line(c, BLACK, 6, *wire)
+        line(c, BLUE, 3, *wire)
+        for i in range(6):
+            u = (t*2+i/6) % 1
+            dot(c, mid[0]+u*14*sin(i*4), mid[1]+6-55*u*(1-u), 2-u, WHITE if i%2 else GOLD)
+
+
+def emergency_flags(c, f, points, t):
+    call = getattr(f, "sortie", None)
+    for name in getattr(f, "sos", ()):
+        x, y = points[name]
+        halo(c, x, y-50, 39, 27, RED, .5+.4*sin(6*t))
+        rect(c, x-18, y-60, 36, 18, BLACK, 5)
+        label(c, x, y-47, "SOS", 13, RED, True, "centre", True)
+        dot(c, x, y-39, 3, RED)
+    if call:
+        x, y = points[call.helper]
+        title = {"Outbound": "AID", "Coupled": "TOW", "Jump": "JUMP", "Bench": "FIX"}[call.phase]
+        rect(c, x-18, y-60, 36, 18, BLACK, 5)
+        label(c, x, y-47, title, 13, MINT, True, "centre", True)
+        if call.phase in ("Jump", "Bench"):
+            steps = 4 if call.phase == "Jump" else 3
+            rect(c, x-15, y-42, 30*call.work/steps, 3, MINT)
 
 
 def handoff(c, frame, points, t):
@@ -287,13 +390,32 @@ def handoff(c, frame, points, t):
     return None
 
 
-def crew(c, player):
+def motion(player):
     f, t, lengths = player.now, player.time, player.mission.lengths
     prev = player.frames[max(0, f.t-1)]
-    before, after = positions(prev, lengths), positions(f, lengths)
-    points = {name: lerp(before[name], after[name], t-f.t+1) for name in f.units}
+    before, after = (positions(frame, lengths, player.frames) for frame in (prev, f))
+    rescue = getattr(f, "sos", ()) or getattr(prev, "sos", ())
+    points = {}
+    for name in (after if rescue else f.units):
+        x, y = lerp(before[name], after[name], t-f.t+1)
+        if rescue:
+            # A change of berth at the same road offset isn't a walk.
+            a, b = prev.units[name], f.units[name]
+            if (a.road, a.offset) == (b.road, b.offset):
+                before[name] = after[name]
+                x, y = after[name]
+            if t < f.t:
+                x = free_lane(x, y, points)
+        points[name] = x, y
+    return before, after, points
+
+
+def crew(c, player):
+    f, t = player.now, player.time
+    before, after, points = motion(player)
     unit = f.units[player.selected]
     carrier = handoff(c, f, points, t)
+    call = getattr(f, "sortie", None)
     if unit.job.startswith("To ") and player.selected != carrier:
         target = unit.job[3:]
         via = [HUB] if unit.road not in ("Foundry", target) and target != "Foundry" else []
@@ -303,6 +425,7 @@ def crew(c, player):
         c.set_dash([8, 5], -t*10)
         line(c, COLOURS[player.selected], 3, *path)
         c.restore()
+    lifeline(c, f, points, t)
     for site in SITES:
         badge(c, site, f, t, points)
     for name, (x, y) in points.items():
@@ -311,11 +434,19 @@ def crew(c, player):
             halo(c, x, y, 26, 12, COLOURS[name], .45)
         a, b = before[name], after[name]
         stride = sin(t*tau*1.5) if a != b else 0
-        robot(c, x, y, name, unit, -1 if b[0] < a[0] else 1, stride, name == player.selected)
+        direction = -1 if b[0] < a[0] else 1
+        if name in getattr(f, "sos", ()):
+            stride = 0
+        if call and name == call.victim and call.phase != "Outbound":
+            direction = -1 if points[call.helper][0] > x else 1
+        if call and name == call.helper and call.phase != "Coupled" and unit.job != "Home":
+            direction = 1 if points[call.victim][0] > x else -1
+        robot(c, x, y, name, unit, direction, stride, name == player.selected)
         if unit.online and unit.job.partition(" ")[0] in ("Weld", "Repair", "Start", "Unbolt", "Refit"):
             for i in range(7):
                 u = (t*2+i/7) % 1
                 dot(c, x+8+u*19*sin(i*4), y-15-34*u*(1-u), 1.7*(1-u), GOLD if i%2 else WHITE)
+    emergency_flags(c, f, points, t)
     return points
 
 

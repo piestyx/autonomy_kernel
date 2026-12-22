@@ -63,10 +63,41 @@ class Recovery:
     removed: int
 
 
+@dataclass(slots=True)
+class Flight:
+    helper: str
+    victim: str
+    method: str
+    phase: str
+    work: int
+
+
+@dataclass(slots=True)
+class Proposal:
+    helper: str
+    victim: str
+    method: str
+    eta: int
+    energy: int
+    cuts: int
+    missed: int
+    outage: int
+    residents: int
+    verdict: str
+
+
+@dataclass(slots=True)
+class Assessment:
+    t: int
+    reason: str
+    rows: list = field(default_factory=list)
+
+
 class Frame:
     numbers = ("t water food bank capacity ore panels feed kiln daylight dust blackout seen "
                "lost repairs ration hungry harvested tank work residents larder guard hold").split()
-    __slots__ = numbers + ["priority", "faults", "target", "mail", "units", "sites", "notes", "recovery", "training"]
+    __slots__ = numbers + ["priority", "faults", "target", "mail", "units", "sites", "notes", "recovery", "training",
+                           "policy", "sos", "permitted", "saved", "spent", "down", "sortie", "assessment"]
 
     def __init__(self, fields, previous):
         for name, val in zip(self.numbers, fields[:len(self.numbers)], strict=True):
@@ -80,12 +111,20 @@ class Frame:
                                      online == "1", intern(job))
         self.training = None
         self.recovery = None
+        self.policy = "Triage"
+        self.sos = self.permitted = ()
+        self.saved = self.spent = self.down = 0
+        self.sortie = None
+        self.assessment = previous.assessment if previous else None
         self.notes = []
         self.sites = previous.sites.copy() if previous else {}
 
     @property
     def handoff(self):
         stage = self.recovery.stage if self.recovery else "Idle"
+        if self.sos:
+            stage = (stage, self.sos, self.permitted,
+                     (self.sortie.helper, self.sortie.victim, self.sortie.phase) if self.sortie else None)
         dex = self.units["Dex"]
         if self.training and self.training[0] == self.training[1]:
             return stage, "Delivering" if dex.load == "Food" else "Trained"
@@ -133,6 +172,18 @@ class Tour:
                 f.training = tuple(map(int, values))
             elif tag == "recovery":
                 f.recovery = Recovery(*values[:3], *map(int, values[3:]))
+            elif tag == "sos":
+                f.policy = values[0]
+                f.saved, f.spent, f.down = map(int, values[1:4])
+                calls = [call.split(":") for call in values[4:]]
+                f.sos = tuple(name for name, _, _ in calls)
+                f.permitted = tuple(name for name, _, ok in calls if ok == "1")
+            elif tag == "sortie":
+                f.sortie = Flight(*values[:4], int(values[4]))
+            elif tag == "assessment":
+                f.assessment = Assessment(f.t, values[0])
+            elif tag == "proposal":
+                f.assessment.rows.append(Proposal(*values[:3], *map(int, values[3:-1]), values[-1]))
             elif tag == "note":
                 source, text = values
                 entry = (f.t, source, text)
@@ -171,6 +222,9 @@ class TourPlayer(Player):
         self.speed = 4
         self.journal = None
         self.plans = None
+        self.lifeline = False
+        self.audit = None
+        self.rescue_trials = None
         self.events_offset = 0
 
     @property
@@ -189,7 +243,8 @@ class TourPlayer(Player):
 
     def next_incident(self):
         for f in self.frames[self.now.t+1:]:
-            if any(site not in self.frames[f.t-1].faults for site in f.faults):
+            if (any(site not in self.frames[f.t-1].faults for site in f.faults)
+                    or any(unit not in self.frames[f.t-1].sos for unit in f.sos)):
                 self.seek(f.t)
                 return
         self.seek(self.mission.end)
@@ -212,17 +267,33 @@ class TourPlayer(Player):
         if t is not None:
             self.seek(t)
 
-    def rehearse(self, case):
+    def rehearse(self, case, rescue=False):
         self.playing = False
-        settings = self.settings if case == 0 else CASES[case][2]
+        cases, keys, kind, flag = ((RESCUES, POLICIES, "policy", "--rescues") if rescue else
+                                   (CASES, PLANS, "plan", "--plans"))
+        settings = self.settings if case == 0 else cases[case][2]
         stream = subprocess.check_output(
-            ["cargo", "run", "-q", "-p", "settlement", "--", *settings.arguments("--plans")],
+            ["cargo", "run", "-q", "-p", "settlement", "--", *settings.arguments(flag)],
             cwd=ROOT, text=True)
-        rows = {(row["plan"], row["crew"]): row
+        rows = {(row[kind], row["crew"]): row
                 for row in DictReader(stream.splitlines(), delimiter="\t")}
-        if set(rows) != {(plan, crew) for plan in PLANS for crew in BRANCHES}:
-            raise ValueError("Incomplete recovery plans")
-        self.plans = case, settings, rows
+        if set(rows) != {(key, crew) for key in keys for crew in BRANCHES}:
+            raise ValueError(f"Incomplete {kind} comparison")
+        if rescue:
+            self.rescue_trials = case, settings, rows
+        else:
+            self.plans = case, settings, rows
+
+    def play_rescue(self, policy, crew):
+        case, settings, _ = self.rescue_trials
+        player = TourPlayer(rescue_schedule(settings, policy))
+        player.select(crew)
+        player.selected = RESCUES[case][4] if case else self.selected
+        player.speed = (8 if settings.sols > 1 else 2) if case else self.speed
+        player.seek(RESCUES[case][3] if case else self.now.t)
+        if case:
+            player.play()
+        return player
 
     def play_plan(self, plan):
         case, settings, _ = self.plans
@@ -259,3 +330,28 @@ def with_plan(settings, plan):
     if plan != "protect":
         inputs.extend((1, cmd) for cmd in plan.split("+"))
     return replace(settings, inputs=inputs)
+
+
+# The comparison is for the operator. Neither dispatch nor Mars forecasts
+# get the result of these complete runs.
+RESCUES = [
+    ("Current run", "Keep this schedule, including any later policy changes.", None, 0, None),
+    ("Leaking pump", "Kit breaks down as the pump fails at T511. Can the grid cover both jobs?",
+     Schedule(sols=1, seed=33, inputs=[(511, "strand-kit")]), 505, "Kit"),
+    ("Last spare", "Kit stops at T620 with the garden panel. The drill still needs a spare.",
+     Schedule(sols=1, seed=2, inputs=[(1, "reuse"), (1, "-dex"), (800, "+dex"), (620, "strand-kit")]), 614, "Kit"),
+    ("Rescuer down", "Same pump leak. At T668 Ada breaks down too. Who can bring them home?",
+     Schedule(sols=1, seed=33, inputs=[(511, "strand-kit"), (668, "strand-ada")]), 657, "Ada"),
+    ("Food run", "Ada stops with six meals at T7224. Will the quarters be ready for the next landing?",
+     Schedule(inputs=[(7224, "strand-ada")]), 7218, "Ada"),
+    ("Seven sols", "Eight breakdowns across seven sols. Start with the pump leak and leave them to it.",
+     Schedule(seed=33, inputs=[(511, "strand-kit"), (668, "strand-ada"), (1898, "strand-sol"),
+                               (3940, "strand-dex"), (5900, "strand-kit"), (7224, "strand-ada"),
+                               (8145, "strand-sol"), (9472, "strand-ada")]), 505, "Kit"),
+]
+POLICIES = {"stand-down": "Stand down", "triage": "Triage", "rapid": "Rapid"}
+
+
+def rescue_schedule(settings, policy):
+    inputs = [(t, cmd) for t, cmd in settings.inputs if t != 1 or cmd not in POLICIES]
+    return replace(settings, inputs=inputs+[(1, policy)])

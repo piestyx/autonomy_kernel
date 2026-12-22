@@ -134,6 +134,13 @@ impl Works {
 
     pub(crate) fn job(&self, w: &World, u: Unit) -> Action {
         let r = w.robot(u);
+        if let Some(aid) = self.rescue.task(w, u) {
+            return if aid.waiting_for_power(w, u) {
+                Wait("Rescue charge")
+            } else {
+                Aid(aid)
+            };
+        }
         let job = self.assignment(w, u);
         let Some(site) = job.site() else { return job };
         let work = match job {

@@ -13,6 +13,13 @@ fn input(value: &str) -> Result<(u16, Change), &'static str> {
         "protect" => Change::Order(Directive::Salvage(Rule::Protect)),
         "garden-only" => Change::Order(Directive::Salvage(Rule::GardenOnly)),
         "still-only" => Change::Order(Directive::Salvage(Rule::StillOnly)),
+        "strand-ada" => Change::Strand(Unit::Ada),
+        "strand-dex" => Change::Strand(Unit::Dex),
+        "strand-kit" => Change::Strand(Unit::Kit),
+        "strand-sol" => Change::Strand(Unit::Sol),
+        "triage" => Change::Order(Directive::Rescue(Policy::Triage)),
+        "rapid" => Change::Order(Directive::Rescue(Policy::Rapid)),
+        "stand-down" => Change::Order(Directive::Rescue(Policy::StandDown)),
         "guard" => Change::Order(Directive::Guard),
         "normal" => Change::Order(Directive::Normal),
         _ => match crate::parse_input(value)?.1 {
@@ -28,6 +35,7 @@ fn input(value: &str) -> Result<(u16, Change), &'static str> {
 enum Output {
     Journal,
     Plans,
+    Rescues,
     Frames,
     Trace,
     Brief(u16),
@@ -51,6 +59,7 @@ fn parse(args: Vec<String>) -> Result<(Settings, Output), &'static str> {
             "--lag" => cfg.lag = value()?.parse().map_err(|_| "invalid link delay")?,
             "--at" => cfg.inputs.push(input(&value()?)?),
             "--calm" => cfg.calm = true,
+            "--rescues" if mode == Output::Journal => mode = Output::Rescues,
             "--plans" if mode == Output::Journal => mode = Output::Plans,
             "--frames" if mode == Output::Journal => mode = Output::Frames,
             "--trace" if mode == Output::Journal => mode = Output::Trace,
@@ -187,10 +196,85 @@ fn frame(out: &mut String, w: &World, previous: Option<&World>, event: Option<&E
         )
         .unwrap();
     }
+    let rescue = &c.rescue;
+    if rescue.saved > 0 || rescue.lost > 0 || rescue.policy != Policy::Triage {
+        write!(
+            out,
+            "sos\t{:?}\t{}\t{}\t{}",
+            rescue.policy, rescue.saved, rescue.spent, rescue.lost
+        )
+        .unwrap();
+        for call in &rescue.calls {
+            write!(
+                out,
+                "\t{:?}:{}:{}",
+                call.victim, call.since, call.permit as u8
+            )
+            .unwrap();
+        }
+        out.push('\n');
+    }
+    if let Some(f) = rescue.flight {
+        writeln!(
+            out,
+            "sortie\t{:?}\t{:?}\t{:?}\t{:?}\t{}",
+            f.helper, f.call.victim, f.method, f.phase, f.work
+        )
+        .unwrap();
+    }
+    if let Some(a) = &rescue.assessment {
+        writeln!(out, "assessment\t{}", a.reason).unwrap();
+        for r in &a.rows {
+            let label = r.plan.map_or_else(
+                || "-\t-\tWait".into(),
+                |f| format!("{:?}\t{:?}\t{:?}", f.helper, f.call.victim, f.method),
+            );
+            writeln!(
+                out,
+                "proposal\t{label}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                r.eta, r.energy, r.cuts, r.missed, r.outage, r.residents, r.verdict
+            )
+            .unwrap();
+        }
+    }
     if let Some(e) = event {
         for (channel, text) in &e.notes {
             writeln!(out, "note\t{channel:?}\t{text}").unwrap();
         }
+    }
+}
+
+fn forecast(out: &mut String, w: &World) {
+    let Some(a) = &w.tour().rescue.assessment else {
+        return;
+    };
+    writeln!(
+        out,
+        "  Forecast T{} · next 160 min, steady dust, no new incidents or orders · {}",
+        w.t, a.reason
+    )
+    .unwrap();
+    for row in &a.rows {
+        let plan = row.plan.map_or_else(
+            || "No dispatch".to_owned(),
+            |f| {
+                let eta = if row.eta > 0 {
+                    format!("{} min", row.eta)
+                } else {
+                    "beyond forecast".into()
+                };
+                format!(
+                    "{:?} to {:?} by {:?} ({eta})",
+                    f.helper, f.call.victim, f.method
+                )
+            },
+        );
+        writeln!(
+            out,
+            "    {plan} · power {} · cuts {} · missed {} · outage {} · residents {} · {}",
+            row.energy, row.cuts, row.missed, row.outage, row.residents, row.verdict
+        )
+        .unwrap();
     }
 }
 
@@ -220,7 +304,21 @@ fn journal(out: &mut String, frames: &[World], events: &[Event], trace: bool) {
             )
             .unwrap();
         }
+        if b.rescue.lost > a.rescue.lost {
+            writeln!(
+                out,
+                "  Rescue · {} saved · {} unresolved · {} robot min lost · {} pack charge spent",
+                b.rescue.saved - a.rescue.saved,
+                b.rescue.calls.len(),
+                b.rescue.lost - a.rescue.lost,
+                b.rescue.spent - a.rescue.spent
+            )
+            .unwrap();
+        }
         for e in sol {
+            if trace {
+                forecast(out, &frames[usize::from(e.t)]);
+            }
             for (ch, msg) in &e.notes {
                 if trace
                     || matches!(
@@ -252,9 +350,10 @@ fn journal(out: &mut String, frames: &[World], events: &[Event], trace: bool) {
     }
 }
 
-// Give the adviser just the last delivered sample, our outbound orders
+// Give the adviser just the samples delivered so far, our outbound orders
 // and messages actually received on Earth. No seed or final fingerprint.
-fn brief(lag: u16, sample: &World, history: &[Event]) -> String {
+fn brief(lag: u16, samples: &[World], history: &[Event]) -> String {
+    let sample = samples.last().unwrap();
     let t = history.len();
     let c = sample.tour();
     let pantry = sample.colony.as_ref().unwrap();
@@ -311,6 +410,40 @@ fn brief(lag: u16, sample: &World, history: &[Event]) -> String {
         .unwrap();
         out.push_str("  reuse · prefer unfinished work    standby · wait for Dex before pausing production\n  garden-only / still-only · restrict donor    protect · stop new cuts\n");
     }
+    if c.rescue.lost > 0 || c.rescue.policy != Policy::Triage {
+        writeln!(
+            out,
+            "Rescue · {} · {} saved · {} pack charge spent",
+            c.rescue.policy.label(),
+            c.rescue.saved,
+            c.rescue.spent
+        )
+        .unwrap();
+        for call in &c.rescue.calls {
+            writeln!(
+                out,
+                "  {:?} SOS since T{} · clearance {}",
+                call.victim, call.since, call.permit
+            )
+            .unwrap();
+        }
+        if let Some(f) = c.rescue.flight {
+            writeln!(
+                out,
+                "  {:?} assisting {:?} · {:?} · {:?}",
+                f.helper, f.call.victim, f.method, f.phase
+            )
+            .unwrap();
+        }
+        if let Some(w) = samples
+            .iter()
+            .rev()
+            .find(|w| w.tour().rescue.assessment.is_some())
+        {
+            forecast(&mut out, w);
+        }
+        out.push_str("  triage · protect supplies and repairs    rapid · fastest rescue    stand-down · no new trips\n");
+    }
     for u in CREW {
         let r = sample.robot(u);
         writeln!(
@@ -351,6 +484,9 @@ pub fn execute(args: Vec<String>) -> Result<String, &'static str> {
     let (cfg, mode) = parse(args)?;
     let start = foundation()?;
     let mut out = String::new();
+    if mode == Output::Rescues {
+        return plans::rescues(&cfg, &start);
+    }
     if mode == Output::Plans {
         return plans::compare(&cfg, &start);
     }
@@ -359,7 +495,7 @@ pub fn execute(args: Vec<String>) -> Result<String, &'static str> {
         let seen = frames[usize::from(t)].tour().link.seen;
         return Ok(brief(
             cfg.lag,
-            &frames[usize::from(seen)],
+            &frames[..=usize::from(seen)],
             &events[..usize::from(t)],
         ));
     }

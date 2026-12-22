@@ -96,6 +96,42 @@ reducer twice per row. The player sees the whole comparison. An
 adviser on Earth gets the last delivered sample, recent messages and
 its own orders. The robots only see the orders that have arrived.
 
+## Sending help
+
+A [drive fault](../../crates/settlement/src/campaign/rescue.rs) opens
+a call identified by worker and minute. A late reply can’t clear
+a later fault on the same robot. A service hold cancels the call.
+There’s one harness. If the helper breaks down as well, both robots
+stay where they stopped and the crew can reconsider both calls.
+
+[The controller](../../crates/settlement/src/campaign/triage.rs) tries
+a single trip on a copy of the current world. The copy runs the same
+worker checks, charging, repairs, production, rationing and arrivals
+as the live run. It knows when the sun goes down. It keeps the current
+dust level and permissions, discards the radio queue and never sees
+the weather seed, future inputs or the end time. It can’t order another
+rescue inside a forecast.
+
+The crew reconsider a wait every ten minutes. They review an outbound
+trip after 40 minutes. A new call, site failure, change in dust,
+clearance or rescue order can bring the review forward. The reducer
+still checks the helper and casualty before each step.
+
+- An empty worker can tow. Travel costs one power per step, hitching
+  costs one and pulling costs two per step. A reset takes three minutes
+  and three power at the foundry. The casualty keeps its charge.
+- Sol can restart a drive on the road. Kit can too once the workshop
+  opens. Each of four pulses costs four power and passes up to three
+  into the stopped robot’s pack.
+- A helper can come home to charge first. Rescue charging leaves at
+  least eight on the grid and honours any higher night hold. The
+  helper has to keep enough charge to get home.
+
+[The decision table](../runs/lifeline.md) shows the forecasts.
+Checking an outcome advances the viewer and pins the original estimate
+beside the replay, including any later surprises. The separate
+`--rescues` comparison runs all three opening orders for both crews.
+
 ## What the window knows
 
 [The viewer](../../ui/mission.py) runs the Rust binary locally and reads
@@ -150,6 +186,7 @@ cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 cargo run -q -p settlement -- --sweep
 cargo run -q -p settlement -- --colony --rehearse
+cargo run -q -p settlement -- --sols 1 --seed 33 --at 511:strand-kit --rescues
 cargo run -q -p settlement -- --sols 7 --seed 7 --at 1:grow --at 3500:guard
 /usr/bin/python3 -m unittest discover -s ui -v
 (cd adapters/beam && mix format --check-formatted && mix test)

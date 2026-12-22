@@ -63,6 +63,7 @@ only** restrict the choice. They can leave the crew stuck.
 **Wait for Dex** adds the wait when a working service would have to
 stop. Once the panel is off, the crew owe that site a replacement.
 Try taking Kit offline at T620. The panel stays with Kit.
+Or try [stranding Kit on that road](lifeline.md) and see who can help.
 
 ## A minute too late
 

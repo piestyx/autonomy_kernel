@@ -32,6 +32,7 @@ pub enum Action {
     Refit,
     GetRack,
     Train,
+    Aid(crate::campaign::Aid),
 }
 
 use Action::*;
@@ -39,6 +40,7 @@ use Action::*;
 impl Action {
     fn supported(self, unit: Unit) -> bool {
         match self {
+            Aid(a) => a.victim != unit,
             Wait(_) | Travel(_) | Recharge | TopUp(_) => true,
             Refill | Connect(Pump | Hab) | Recover => unit == Unit::Ada,
             Connect(_) => false,
@@ -67,7 +69,7 @@ impl Action {
 
     pub(crate) fn site(self) -> Option<Site> {
         match self {
-            Travel(_) | Wait(_) => None,
+            Travel(_) | Wait(_) | Aid(_) => None,
             Recharge | TopUp(_) | Refill | Unload | Collect | Fetch | Equip | Restock | Refit
             | GetRack => Some(Foundry),
             Train => Some(Workshop),
@@ -296,6 +298,10 @@ impl World {
         if matches!(a, Wait(_)) {
             return Ok(a);
         }
+        if let Aid(aid) = a {
+            self.check_aid(unit, expected.observation, aid)?;
+            return Ok(a);
+        }
         if !r.online
             || (!matches!(a, Recharge | TopUp(_)) && r.energy == 0)
             || (a == Connect(Pump) && (!self.broken || self.purge > 0))
@@ -380,6 +386,7 @@ impl World {
             Commission => self.stage == 3 && self.water >= 8 && self.cell_at == Some(Hab),
             Repair => r.load == Fuse && self.broken && self.repair_left > 0,
             Wait(_) => true,
+            Aid(_) => unreachable!(),
         };
         if matches!(a,TopUp(target) if target.saturating_sub(r.energy)>self.bank) {
             return Err(Block(
@@ -414,12 +421,17 @@ impl World {
         notes: &mut Notes,
     ) -> Result<(), Block> {
         let action = self.admit(request, receipt)?;
+        if let Aid(aid) = action {
+            self.apply_aid(request.unit, aid, notes);
+            return Ok(());
+        }
         let r = &mut self.crew[request.unit as usize];
         if !matches!(action, Recharge | TopUp(_) | Wait(_)) {
             r.energy -= 1;
         }
         match action {
             Wait(_) => (),
+            Aid(_) => unreachable!(),
             Travel(goal) => r.pos = r.pos.towards(goal),
             TopUp(target) => {
                 self.bank -= target - r.energy;

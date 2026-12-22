@@ -7,15 +7,21 @@ mod radio;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;
-use recovery::{Phase, Recovery, Rule};
+mod rescue;
+#[cfg(test)]
+mod rescue_tests;
 #[cfg(test)]
 mod tests;
+mod triage;
 
 use crate::colony::{Shift, FLOOR};
 use crate::control::{Authority, Channel, Notes};
 use crate::worker::{simulate, Receipt};
 use crate::world::*;
 pub use output::execute;
+use recovery::{Phase, Recovery, Rule};
+pub(crate) use rescue::Aid;
+use rescue::{Policy, Rescue};
 use Site::*;
 
 const SOL: u16 = 1480;
@@ -57,6 +63,7 @@ impl Priority {
 enum Directive {
     Build(Priority),
     Salvage(Rule),
+    Rescue(Policy),
     Train,
     Guard,
     Normal,
@@ -67,6 +74,7 @@ impl Directive {
         match self {
             Self::Build(Priority::Secure) => "Secure",
             Self::Build(Priority::Grow) => "Grow",
+            Self::Rescue(policy) => policy.label(),
             Self::Salvage(rule) => rule.label(),
             Self::Train => "Train Dex",
             Self::Guard => "Guard",
@@ -78,6 +86,7 @@ impl Directive {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Change {
     Service(Unit, bool),
+    Strand(Unit),
     Order(Directive),
     Echo,
 }
@@ -136,6 +145,7 @@ pub struct Works {
     lots: [Lot; 6],
     priority: Priority,
     recovery: Recovery,
+    rescue: Rescue,
     training: Option<u16>,
     faults: Vec<Fault>,
     residents: u16,
@@ -159,6 +169,7 @@ impl Works {
             lots: [Lot::default(); 6],
             priority: Priority::Secure,
             recovery: Recovery::default(),
+            rescue: Rescue::default(),
             training: None,
             faults: vec![],
             residents: 4,
@@ -426,6 +437,28 @@ impl World {
         }
     }
 
+    // Both the live colony and rescue forecasts use the same physical step.
+    fn operate(
+        &mut self,
+        recorded: Option<&Event>,
+        echo: Option<Receipt>,
+        notes: &mut Notes,
+    ) -> [Receipt; 4] {
+        let had_power = self.bank > 0;
+        let orders = CREW.map(|u| self.dispatch(u));
+        let mut results = recorded.map_or_else(|| orders.map(simulate), |e| e.results);
+        if let Some(receipt) = echo {
+            results[0] = receipt;
+        }
+        for (order, receipt) in orders.into_iter().zip(results) {
+            if let Err(block) = self.work(order, receipt, notes) {
+                notes.push((block.0, format!("{:?} · {}", order.unit, block.1)));
+            }
+        }
+        self.supply(had_power, notes);
+        results
+    }
+
     fn tick(
         &mut self,
         cfg: &Settings,
@@ -450,6 +483,13 @@ impl World {
         }
         for &change in &inputs {
             if let Change::Service(unit, online) = change {
+                if !online || !self.robot(unit).online {
+                    self.campaign
+                        .as_mut()
+                        .unwrap()
+                        .rescue
+                        .cancel(unit, &mut notes);
+                }
                 self.crew[unit as usize].online = online;
                 notes.push((
                     Channel::Lab,
@@ -458,6 +498,8 @@ impl World {
                         if online { "back on duty" } else { "offline" }
                     ),
                 ));
+            } else if let Change::Strand(unit) = change {
+                self.strand(unit, &mut notes);
             }
         }
         self.campaign
@@ -482,18 +524,11 @@ impl World {
             .unwrap()
             .plan_night(t, self.water, &mut notes);
         self.plan_recovery(&mut notes);
-        let had_power = self.bank > 0;
-        let orders = CREW.map(|u| self.dispatch(u));
-        let mut results = recorded.map_or_else(|| orders.map(simulate), |e| e.results);
-        if inputs.contains(&Change::Echo) {
-            results[0] = previous.unwrap().results[0];
-        }
-        for (order, receipt) in orders.into_iter().zip(results) {
-            if let Err(block) = self.work(order, receipt, &mut notes) {
-                notes.push((block.0, format!("{:?} · {}", order.unit, block.1)));
-            }
-        }
-        self.supply(had_power, &mut notes);
+        self.plan_rescue(&mut notes);
+        let echo = inputs
+            .contains(&Change::Echo)
+            .then(|| previous.unwrap().results[0]);
+        let results = self.operate(recorded, echo, &mut notes);
         self.campaign
             .as_mut()
             .unwrap()

@@ -13,10 +13,27 @@ const PLANS: [(&str, &[Directive]); 7] = [
     ("reuse+train", &[Salvage(Rule::Reuse), Train]),
 ];
 
+const TOTALS: &str = "panels\tresidents\tfood\twater\toutage\tcuts\tmissed";
+
+fn append_totals(table: &mut String, end: &World) {
+    let c = end.tour();
+    let pantry = end.colony.as_ref().unwrap();
+    let panels: u16 = c.lots.iter().map(|lot| lot.built).sum();
+    writeln!(
+        table,
+        "\t{panels}\t{}\t{}\t{}\t{}\t{}\t{}",
+        c.residents,
+        pantry.food + c.larder,
+        end.water,
+        c.lost,
+        pantry.ration,
+        c.hungry
+    )
+    .unwrap();
+}
+
 pub(super) fn compare(cfg: &Settings, start: &World) -> Result<String, &'static str> {
-    let mut table = String::from(
-        "plan\tcrew\tdonor\trestored\tpanels\tresidents\tfood\twater\toutage\tcuts\tmissed\n",
-    );
+    let mut table = format!("plan\tcrew\tdonor\trestored\t{TOTALS}\n");
     let mut trial = cfg.clone();
     trial
         .inputs
@@ -40,22 +57,45 @@ pub(super) fn compare(cfg: &Settings, start: &World) -> Result<String, &'static 
                 .iter()
                 .find(|w| w.tour().recovery.phase == Phase::Restored)
                 .map_or_else(|| "-".to_owned(), |w| w.t.to_string());
+            write!(table, "{plan}\t{crew:?}\t{donor}\t{restored}").unwrap();
+            append_totals(&mut table, frames.last().unwrap());
+        }
+    }
+    Ok(table)
+}
+
+// The orders still have to reach Mars. Replay the full schedule, including
+// later changes of policy, for each crew and each opening order.
+pub(super) fn rescues(cfg: &Settings, start: &World) -> Result<String, &'static str> {
+    let mut table = format!("policy\tcrew\tsaved\topen\tlost\tspent\t{TOTALS}\n");
+    let mut trial = cfg.clone();
+    trial
+        .inputs
+        .retain(|input| !matches!(input, (1, Change::Order(Directive::Rescue(_)))));
+    for (name, policy) in [
+        ("stand-down", Policy::StandDown),
+        ("triage", Policy::Triage),
+        ("rapid", Policy::Rapid),
+    ] {
+        trial
+            .inputs
+            .push((1, Change::Order(Directive::Rescue(policy))));
+        for crew in [Authority::Local, Authority::Earth] {
+            let (_, frames) = run(&trial, crew, start)?;
             let end = frames.last().unwrap();
-            let c = end.tour();
-            let pantry = end.colony.as_ref().unwrap();
-            let panels: u16 = c.lots.iter().map(|lot| lot.built).sum();
-            writeln!(
+            let r = &end.tour().rescue;
+            write!(
                 table,
-                "{plan}\t{crew:?}\t{donor}\t{restored}\t{panels}\t{}\t{}\t{}\t{}\t{}\t{}",
-                c.residents,
-                pantry.food + c.larder,
-                end.water,
-                c.lost,
-                pantry.ration,
-                c.hungry
+                "{name}\t{crew:?}\t{}\t{}\t{}\t{}",
+                r.saved,
+                r.calls.len(),
+                r.lost,
+                r.spent
             )
             .unwrap();
+            append_totals(&mut table, end);
         }
+        trial.inputs.pop();
     }
     Ok(table)
 }
@@ -86,4 +126,42 @@ fn rehearsal_only_replaces_first_minute_recovery_orders() {
         .lines()
         .skip(1)
         .all(|row| row.contains("\t-\t-\t0\t")));
+}
+
+#[test]
+fn rescue_trials_keep_breakdowns_and_later_orders() {
+    let start = foundation().unwrap();
+    let stand_down = Change::Order(Directive::Rescue(Policy::StandDown));
+    let mut cfg = Settings {
+        seed: 2,
+        sols: 1,
+        lag: 9,
+        calm: false,
+        inputs: vec![
+            (1, stand_down),
+            (1, Change::Order(Salvage(Rule::Reuse))),
+            (1, Change::Service(Unit::Dex, false)),
+            (620, Change::Strand(Unit::Kit)),
+            (800, Change::Service(Unit::Dex, true)),
+        ],
+    };
+    let table = rescues(&cfg, &start).unwrap();
+    assert_eq!(table.lines().count(), 7);
+    assert!(table.contains("stand-down\tLocal\t0\t1\t"));
+    // Kit had already removed a garden panel when the drive failed.
+    assert!(table
+        .lines()
+        .nth(1)
+        .unwrap()
+        .ends_with("\t10\t143\t885\t0\t0"));
+    assert!(table.contains("triage\tLocal\t1\t0\t"));
+    assert!(table.contains("rapid\tEarth\t1\t0\t"));
+
+    cfg.inputs.push((20, stand_down));
+    let recalled = rescues(&cfg, &start).unwrap();
+    for row in recalled.lines().skip(1) {
+        let columns: Vec<_> = row.split('\t').collect();
+        assert_eq!(columns[2..4], ["0", "1"]);
+        assert_eq!(columns[10..], ["885", "0", "0"]);
+    }
 }

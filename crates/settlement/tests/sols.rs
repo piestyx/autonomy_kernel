@@ -148,3 +148,25 @@ fn recovery_inputs_respect_the_radio_and_cli_modes() {
         assert_eq!(launch(args).status.code(), Some(2), "{args}");
     }
 }
+
+#[test]
+fn rescue_cli_separates_forecasts_complete_runs_and_delivered_readings() {
+    let base = "--sols 1 --seed 33 --at 511:strand-kit";
+    let report = success(&format!("{base} --brief 675"));
+    assert!(report.contains("Forecast T663"));
+    assert_eq!(
+        report,
+        success(&format!("{base} --at 668:strand-ada --brief 675"))
+    );
+    assert!(
+        success(&format!("{base} --at 668:strand-ada --brief 677")).contains("Ada SOS since T668")
+    );
+    let trace = success(&format!("{base} --trace"));
+    assert!(trace.contains("Sol to Kit by Boost (19 min) · power 30 · cuts 7"));
+    assert!(trace.contains("rescued Kit by Tow after 164 min"));
+    let table = success(&format!("{base} --rescues"));
+    assert!(table.contains("rapid\tLocal\t1\t0\t19\t30\t28\t4\t12\t111\t166\t4\t0"));
+    assert!(!launch("--sols 1 --at 120:strand-noone").status.success());
+    assert!(!launch("--sols 1 --rescues --plans").status.success());
+    assert!(!launch("--at 120:strand-kit").status.success());
+}

@@ -113,10 +113,14 @@ drinking reserve. Only the local crew can use a spare without waiting
 for a reply. Add `--trace` for the individual deliveries and radio traffic.
 
 Replace `1` after `--seed` to try a different storm schedule.
-Use `--calm` to remove storms and breakdowns, or `--lag 0` to remove
+Use `--calm` to remove storms and site faults, or `--lag 0` to remove
 the travel time. A blackout can still hold up a zero-delay order.
 `grow`, `secure`, `guard` and `normal` are radio orders. Taking a
 worker out of service or restoring one changes both runs immediately.
+
+To break a drive instead, press **L** or use `--at 620:strand-kit`.
+The crew can [send someone to fetch Kit](lifeline.md). Pick **Compare
+policies → Seven sols** for a longer run with eight breakdowns.
 
 In the last example the drill fails before Dex mines the first crate.
 Sol needs a spare to fix it. Guess where the ore for the spare is.

@@ -14,6 +14,9 @@
 - In [Recovery plans](docs/runs/recovery.md), Kit can turn part of a building
   into a drill spare. Try the same breakdown with seven sets of orders,
   or send one yourself while the crew are working.
+- [Lifeline](docs/runs/lifeline.md) lets you strand a worker, compare
+  a tow with a field restart and check the crew’s decision against
+  what happened. Try `./ui/relay.py --lifeline` or press **L** in a long run.
 - In the earlier grid experiments, a telemetry change due between two
   workers now stops the batch so the second worker gets a fresh decision.
 - A completion for one destination could previously authorise a move to

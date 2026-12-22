@@ -7,6 +7,8 @@ use std::collections::VecDeque;
 enum Message {
     Alarm(u16, Site),
     Permit(u16),
+    Distress(Unit, u16),
+    Clear(Unit, u16),
     Order(Directive, u16),
     Report(String),
     Reading(u16),
@@ -24,6 +26,8 @@ impl Link {
         for (due, msg) in &self.queue {
             let kind = match msg {
                 Message::Alarm(_, site) => format!("{site:?} alarm"),
+                Message::Distress(u, _) => format!("{u:?} SOS"),
+                Message::Clear(u, _) => format!("{u:?} rescue permit"),
                 Message::Permit(_) => "Repair order".to_owned(),
                 Message::Order(p, _) => format!("{} order", p.label()),
                 _ => continue,
@@ -47,6 +51,7 @@ impl Works {
         match self.faults.iter_mut().find(|f| f.since == since) {
             Some(f) if !f.permit => {
                 f.permit = true;
+                self.rescue.review = 0;
                 notes.push((
                     source,
                     format!("Authorise {:?} repair. Allow one spare.", f.site),
@@ -76,6 +81,30 @@ impl Works {
                         format!("T{id} {site:?} alarm received. Repair sent."),
                     ));
                     self.link.send(lag, Message::Permit(id));
+                }
+                Message::Distress(u, id) => {
+                    notes.push((
+                        Channel::Earth,
+                        format!("T{id} {u:?} SOS received. Clearance sent."),
+                    ));
+                    self.link.send(lag, Message::Clear(u, id));
+                }
+                Message::Clear(u, id) => {
+                    if let Some(call) = self
+                        .rescue
+                        .calls
+                        .iter_mut()
+                        .find(|c| c.victim == u && c.since == id && !c.permit)
+                    {
+                        call.permit = true;
+                        self.rescue.review = 0;
+                        notes.push((Channel::Mars, format!("HQ cleared rescue for {u:?}.")));
+                    } else {
+                        notes.push((
+                            Channel::Policy,
+                            format!("Ignore late clearance for {u:?} SOS T{id}."),
+                        ));
+                    }
                 }
                 Message::Permit(id) => self.approve(id, Channel::Mars, notes),
                 Message::Order(goal, expiry) => {
@@ -113,6 +142,13 @@ impl Works {
                                 "Train Dex for food deliveries at the workshop.".into(),
                             ));
                         }
+                    } else if let Directive::Rescue(policy) = goal {
+                        self.rescue.policy = policy;
+                        self.rescue.review = 0;
+                        notes.push((
+                            Channel::Mars,
+                            format!("Rescue policy set to {}.", policy.label()),
+                        ));
                     } else if let Directive::Salvage(rule) = goal {
                         self.recovery.rule = rule;
                         notes.push((
@@ -146,6 +182,7 @@ impl Works {
         self.daylight = (t - 1) % SOL < DAY;
         if self.dust != weather.dust {
             self.dust = weather.dust;
+            self.rescue.review = 0;
             notes.push((
                 Channel::Grid,
                 if self.dust == 0 {
@@ -182,6 +219,7 @@ impl Works {
         }
         let alarm = weather.breakage.filter(|&s| !self.down(s));
         if let Some(site) = alarm {
+            self.rescue.review = 0;
             self.faults.push(Fault {
                 site,
                 since: t,
@@ -201,6 +239,16 @@ impl Works {
                 ),
             ));
             self.link.send(lag, Message::Alarm(t, site));
+        }
+        for call in self.rescue.calls.iter_mut().filter(|c| c.since == t) {
+            self.link.send(lag, Message::Distress(call.victim, t));
+            if branch == Authority::Local && (lag > 0 || blackout) {
+                call.permit = true;
+                notes.push((
+                    Channel::Local,
+                    format!("Local clearance for {:?} rescue.", call.victim),
+                ));
+            }
         }
         self.receive(t, lag, notes);
         if alarm.is_some() && branch == Authority::Local && (lag > 0 || blackout) {

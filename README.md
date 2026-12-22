@@ -80,6 +80,15 @@ Run `./ui/relay.py --rescue`. Kit’s about to take a panel out of
 the garden. Follow it back to the foundry. Press **P** to try
 [leaving the last bolt in](docs/runs/recovery.md) until Dex gets back.
 
+## Who rescues the rescuer?
+
+Run `./ui/relay.py --lifeline`. Ada’s on her way to tow Kit home.
+Keep an eye on Ada. Press **L** to see who else could go and
+what they’d have to leave for later.
+
+Try [the leaking pump](docs/runs/lifeline.md). I thought I’d send
+the nearest robot. Then I saw what it would cost to charge it.
+
 ## Without the window
 
 Rust runs the whole experiment. The first command gives you the sequence
