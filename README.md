@@ -64,6 +64,16 @@ what that costs if the pump never freezes.
 [The second shift](docs/runs/second-shift.md) includes the report I’d
 give a language model and a couple of orders to try.
 
+## Leave them to it
+
+Pick **Long run** or start `./ui/relay.py --sols 7`. At 4× you’ve got
+about 43 minutes. Leave the window open. The journal opens at the
+end, or press **J** for a look partway through. Pick a sol and click
+a repair to go back and see who did it.
+
+I’d try [taking Sol off duty on the second morning](docs/runs/long-run.md).
+Keep an eye on Kit when the drill breaks.
+
 ## Without the window
 
 Rust runs the whole experiment. The first command gives you the sequence

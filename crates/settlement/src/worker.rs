@@ -23,6 +23,11 @@ pub enum Action {
     Drop(Site),
     Weld(Site),
     Start(Site),
+    Pack,
+    Deliver,
+    Restock,
+    Equip,
+    Maintain(Site),
 }
 
 use Action::*;
@@ -38,17 +43,32 @@ impl Action {
             Fetch | Drop(Garden | Still) => unit == Unit::Ada,
             Weld(Garden | Still) => unit == Unit::Kit,
             Start(Garden | Still) => unit == Unit::Sol,
-            Drop(_) | Weld(_) | Start(_) => false,
+            Drop(s) | Weld(s) | Start(s) => {
+                crate::campaign::project(s).is_some()
+                    && matches!(
+                        (self, unit),
+                        (Drop(_), Unit::Ada) | (Weld(_), Unit::Kit) | (Start(_), Unit::Sol)
+                    )
+            }
+            Pack | Deliver => unit == Unit::Ada,
+            Equip | Restock | Maintain(Mine | Pump | Solar | Still) => {
+                matches!(unit, Unit::Sol | Unit::Kit)
+            }
+            Maintain(_) => false,
             Repair => unit == Unit::Sol,
         }
     }
 
-    fn site(self) -> Option<Site> {
+    pub(crate) fn site(self) -> Option<Site> {
         match self {
             Travel(_) | Wait(_) => None,
-            Recharge | TopUp(_) | Refill | Unload | Collect | Fetch => Some(Foundry),
+            Recharge | TopUp(_) | Refill | Unload | Collect | Fetch | Equip | Restock => {
+                Some(Foundry)
+            }
+            Pack => Some(Garden),
+            Deliver => Some(Quarters),
             Recover => Some(Pump),
-            Connect(site) | Drop(site) | Weld(site) | Start(site) => Some(site),
+            Connect(site) | Drop(site) | Weld(site) | Start(site) | Maintain(site) => Some(site),
             Excavate => Some(Mine),
             Build | Commission => Some(Hab),
             Repair => Some(Relay),
@@ -58,8 +78,8 @@ impl Action {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Dispatch {
-    minute: u16,
-    unit: Unit,
+    pub(crate) minute: u16,
+    pub(crate) unit: Unit,
     observation: Robot,
     pub action: Action,
 }
@@ -167,6 +187,9 @@ impl World {
         if !r.online {
             return Wait("Offline");
         }
+        if let Some(campaign) = &self.campaign {
+            return campaign.job(self, unit);
+        }
         let job = match &self.colony {
             Some(c) => self.shift_job(c, unit, r),
             None => self.landing_job(unit, r),
@@ -273,14 +296,18 @@ impl World {
         {
             return Err(Block(Channel::Risk, "Unsafe with current telemetry"));
         }
-        if (matches!(a, Connect(Pump) | Travel(Pump))
-            && (!self.divert || self.priority != Priority::Water))
+        if self.campaign.is_none()
+            && (matches!(a, Connect(Pump) | Travel(Pump))
+                && (!self.divert || self.priority != Priority::Water))
             || (a == Connect(Hab) && self.divert)
         {
             return Err(Block(Channel::Policy, "Route outside mission priority"));
         }
         if let Drop(s) | Travel(s @ (Garden | Still)) = a {
-            if unit == Unit::Ada && self.colony.as_ref().and_then(|c| c.destination()) != Some(s) {
+            if self.campaign.is_none()
+                && unit == Unit::Ada
+                && self.colony.as_ref().and_then(|c| c.destination()) != Some(s)
+            {
                 return Err(Block(Channel::Policy, "Delivery outside current plan"));
             }
         }
@@ -294,7 +321,16 @@ impl World {
                 return Err(Block(Channel::Risk, "Return charge reserved"));
             }
         }
+        if let Some(c) = &self.campaign {
+            c.check(self, unit, a)?;
+        }
         let valid = match a {
+            Drop(_) | Weld(_) | Start(_) | Pack | Deliver | Restock | Equip | Maintain(_)
+                if self.campaign.is_some() =>
+            {
+                true
+            }
+            Pack | Deliver | Restock | Equip | Maintain(_) => false,
             Travel(goal) => r.pos != Point::at(goal),
             TopUp(target) => {
                 self.colony.is_some()
@@ -310,21 +346,25 @@ impl World {
             Unload => r.load == Ore,
             Fetch => self.colony.is_some() && r.load == Empty && self.panels > 0,
             Drop(s) => {
-                r.load == Panel
+                matches!(s, Garden | Still)
+                    && r.load == Panel
                     && self
                         .colony
                         .as_ref()
                         .is_some_and(|c| c.works(s).needs_panel())
             }
             Weld(s) => {
-                r.load == Empty
+                matches!(s, Garden | Still)
+                    && r.load == Empty
                     && self
                         .colony
                         .as_ref()
                         .is_some_and(|c| c.works(s).stock > 0 && c.works(s).stage < 2)
             }
             Start(s) => {
-                r.load == Empty && self.colony.as_ref().is_some_and(|c| c.works(s).stage == 2)
+                matches!(s, Garden | Still)
+                    && r.load == Empty
+                    && self.colony.as_ref().is_some_and(|c| c.works(s).stage == 2)
             }
             Collect => r.load == Empty && self.panels > 0,
             Build => r.load == Panel && self.stage < 3,
@@ -428,6 +468,20 @@ impl World {
                 self.panels -= 1;
                 r.load = Panel;
                 notes.push((Channel::Crew, "Ada collected a panel.".into()));
+            }
+            Drop(_) | Weld(_) | Start(_) | Pack | Deliver | Restock | Equip | Maintain(_)
+                if self.campaign.is_some() =>
+            {
+                self.campaign.as_mut().unwrap().apply(
+                    request,
+                    r,
+                    &mut self.panels,
+                    &mut self.colony.as_mut().unwrap().food,
+                    notes,
+                );
+            }
+            Pack | Deliver | Restock | Equip | Maintain(_) => {
+                unreachable!("admitted only in a campaign")
             }
             Drop(s) => {
                 self.colony.as_mut().unwrap().works_mut(s).stock += 1;

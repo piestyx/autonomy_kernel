@@ -71,15 +71,19 @@ class Console:
         label(c, 69, 42, "RED RELAY", 24, WHITE, True)
         rect(c, 216, 20, 1, 30, LINE)
         label(c, 235, 33, "Kestrel Basin", 16, WHITE, True)
-        phase = "SECOND SHIFT" if p.settings.colony else "LANDING TRIAL"
-        label(c, 235, 51, "MARS   /   " + phase, 11, SUB, True, mono=True)
+        tour = hasattr(p.settings, "sols")
+        phase = f"SOL  {p.day+1:02} / {p.settings.sols:02}" if tour else (
+            "SECOND SHIFT" if p.settings.colony else "LANDING TRIAL")
+        label(c, 235, 51, phase, 11, SUB, True, mono=True)
+        self.button(c, 357, 16, 90, 38, "Long run", ("tour",), tour, GOLD, 13)
         for i, branch in enumerate(BRANCHES):
             self.button(c, 454+157*i, 16, 152, 38, branch+" control", ("branch", branch),
                         p.branch == branch, [MINT, BLUE][i], 15)
-        mode = "Landing trial" if p.settings.colony else "Second shift"
+        mode = "Landing trial" if p.settings.colony or tour else "Second shift"
         self.button(c, 815, 16, 155, 38, mode, ("mode",))
         self.button(c, 991, 16, 112, 38, "Run again", ("rerun",))
-        self.button(c, 1111, 16, 113, 38, "Trials", ("trials",))
+        self.button(c, 1111, 16, 113, 38, "Journal" if tour else "Trials",
+                    ("journal",) if tour else ("trials",))
         self.button(c, 1232, 16, 112, 38, "Guide   ?", ("help",))
 
     def map_caption(self, c):

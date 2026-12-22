@@ -22,6 +22,12 @@ pub enum Site {
     Solar,
     Garden,
     Still,
+    Accumulator,
+    Workshop,
+    Cistern,
+    Nursery,
+    Quarters,
+    Beacon,
 }
 
 impl Site {
@@ -33,6 +39,12 @@ impl Site {
             Self::Pump | Self::Garden => 7,
             Self::Still => 12,
             Self::Relay => 8,
+            Self::Accumulator => 8,
+            Self::Workshop => 6,
+            Self::Cistern => 11,
+            Self::Nursery => 10,
+            Self::Quarters => 15,
+            Self::Beacon => 14,
         }
     }
 }
@@ -84,6 +96,7 @@ pub enum Cargo {
     Ore,
     Panel,
     Fuse,
+    Food,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +233,7 @@ pub struct World {
     pub trip: Option<u16>,
     pub landed: Option<bool>,
     pub colony: Option<Colony>,
+    pub campaign: Option<Box<crate::campaign::Works>>,
     pub mail: Vec<Packet>,
 }
 
@@ -256,6 +270,7 @@ impl World {
             trip: None,
             landed: None,
             colony: None,
+            campaign: None,
             mail: vec![],
         }
     }

@@ -1,3 +1,4 @@
+mod campaign;
 mod colony;
 #[cfg(test)]
 mod colony_checks;
@@ -19,7 +20,9 @@ use std::fmt::Write;
 use worker::Action;
 use world::*;
 
-const HELP: &str = "settlement [--trace | --frames | --sweep] [--lag 0..20] [--fault 1..152|off]
+const HELP: &str = "settlement --sols 1..14 [--seed N] [--calm] [--lag 0..20] [--trace | --frames | --brief MINUTE]
+           [--at MINUTE:grow|secure|guard|normal|echo|+worker|-worker]...
+settlement [--trace | --frames | --sweep] [--lag 0..20] [--fault 1..152|off]
            [--reserve 0..48] [--repair 1..32] [--at MINUTE:COMMAND]...
            [--colony [--rehearse | --brief 152..392] [--freeze 153..392|off] [--silence 0..120] [--no-adviser]]
 Colony: --at 160:still/0/190 sends a Still-first plan for revision 0, valid through T190.
@@ -273,6 +276,9 @@ fn execute() -> Result<String, &'static str> {
     let mut mode = String::new();
     let mut briefing = None;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if args.iter().any(|s| s == "--sols") {
+        return campaign::execute(args);
+    }
     let colony = args.iter().any(|s| s == "--colony");
     if colony {
         config.colony = Some(Shift::default());

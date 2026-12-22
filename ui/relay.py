@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 """Run with /usr/bin/python3 ui/relay.py from a Linux desktop."""
+import argparse
+import subprocess
 import sys
 import time
 import gi
@@ -8,12 +10,14 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib, Gdk
 from console import Console, WIDTH, HEIGHT
 from mission import Player, Settings
+from tour import Schedule, TourPlayer
+from tour_view import TourView
 
 
 class Window(Gtk.Window):
-    def __init__(self, colony=False):
+    def __init__(self, colony=False, schedule=None):
         super().__init__(title="Red Relay   /   Kestrel Basin")
-        self.view = Console(Player(Settings(colony=colony)))
+        self.view = TourView(TourPlayer(schedule)) if schedule else Console(Player(Settings(colony=colony)))
         self.drag = False
         self.set_default_size(WIDTH, HEIGHT)
         self.set_size_request(900, 570)
@@ -47,7 +51,8 @@ class Window(Gtk.Window):
     def tick(self):
         now = time.monotonic()
         if self.view.p.playing:
-            self.view.p.advance(min(now-self.last, .15))
+            elapsed = now-self.last
+            self.view.p.advance(elapsed if isinstance(self.view, TourView) else min(elapsed, .15))
             self.canvas.queue_draw()
         self.last = now
         return True
@@ -63,6 +68,8 @@ class Window(Gtk.Window):
 
     def release(self, widget, event):
         self.drag = False
+        if isinstance(self.view, TourView):
+            self.view.drag_day = None
 
     def click(self, widget, e):
         if e.button == 1 and e.type == Gdk.EventType.BUTTON_PRESS:
@@ -71,13 +78,16 @@ class Window(Gtk.Window):
                 self.act(*self.view.hover)
 
     def scroll(self, widget, e):
-        if not (self.view.p.help or self.view.p.trials or self.view.p.rehearsal):
+        if isinstance(self.view, TourView):
+            if self.view.p.journal is not None:
+                self.act("page", -1 if e.direction == Gdk.ScrollDirection.UP else 1)
+        elif not (self.view.p.help or self.view.p.trials or self.view.p.rehearsal):
             self.act("older" if e.direction == Gdk.ScrollDirection.UP else "newer")
 
     def key(self, widget, e):
         action = {"space":"play", "Left":"prev", "Right":"next", "Tab":"switch",
                   "r":"rerun", "question":"help", "h":"help", "Home":"start",
-                  "End":"end", "Escape":"escape"}.get(Gdk.keyval_name(e.keyval))
+                  "End":"end", "Escape":"escape", "j":"journal"}.get(Gdk.keyval_name(e.keyval))
         if action:
             self.act(action)
             return True
@@ -85,9 +95,29 @@ class Window(Gtk.Window):
 
     def act(self, action, *args):
         p = self.view.p
+        tour = isinstance(self.view, TourView)
         if p.help:
             if action in ("escape", "help"):
                 p.help = False
+        elif tour and p.journal is not None:
+            if action in ("escape", "journal"):
+                p.journal = None
+            elif action in ("day", "jump"):
+                p.journal = None
+                p.seek(args[0]*p.mission.sol+1 if action == "day" else args[0])
+                if action == "day":
+                    p.play()
+            elif action == "review":
+                p.open_journal(args[0])
+            elif action == "extend":
+                p.extend()
+            elif action == "page":
+                start, end = p.mission.span(p.journal)
+                n = len(p.mission.entries(p.branch, start, min(p.now.t, end)))
+                p.events_offset = max(0, min(n-9, p.events_offset+args[0]))
+            elif action in ("branch", "switch"):
+                p.select(args[0] if args else ("Local" if p.branch == "Earth" else "Earth"))
+                p.events_offset = 0
         elif p.rehearsal:
             if action == "case":
                 self.view.p = p.try_case(*args)
@@ -101,8 +131,19 @@ class Window(Gtk.Window):
                 p.trials = False
         elif action == "rehearse":
             p.rehearsal, p.playing = True, False
+        elif action == "tour":
+            if not tour:
+                self.view = TourView(TourPlayer(Schedule()))
         elif action == "mode":
-            self.view.p = Player(Settings(colony=not p.settings.colony))
+            self.view = Console(Player(Settings(colony=not (tour or p.settings.colony))))
+        elif tour and action == "extend":
+            p.extend()
+        elif tour and action == "journal":
+            p.open_journal(p.day)
+        elif tour and action == "day":
+            p.seek(args[0]*p.mission.sol+1)
+        elif tour and action == "incident":
+            p.next_incident()
         elif action == "trials":
             p.trials, p.playing = True, False
         elif action == "help":
@@ -117,13 +158,18 @@ class Window(Gtk.Window):
             p.seek(0)
             p.play()
         elif action == "speed":
-            p.speed = {1:2, 2:4, 4:8, 8:.5, .5:1}[p.speed]
+            if tour:
+                p.speed = p.speed*2 if p.speed < 128 else 1
+            else:
+                p.speed = {1:2, 2:4, 4:8, 8:.5, .5:1}[p.speed]
         elif action in ("branch", "switch"):
             p.select(args[0] if args else ("Local" if p.branch == "Earth" else "Earth"))
         elif action in ("prev", "next", "start", "end"):
             p.seek({"prev":p.now.t-1, "next":p.now.t+1, "start":0, "end":p.mission.end}[action])
         elif action == "seek":
             self.drag = True
+            if tour:
+                self.view.drag_day = p.day
             p.seek(self.view.seek_time(self.view.cursor[0]))
         elif action == "jump":
             p.seek(args[0])
@@ -145,14 +191,36 @@ class Window(Gtk.Window):
             p.scroll = max(0, min(count-1, p.scroll + (1 if action == "older" else -1)))
             p.playing = False
         self.view.hover = None
+        self.last = time.monotonic()
         self.canvas.queue_draw()
 
 
+def timed_input(value):
+    minute, _, order = value.partition(":")
+    if not order:
+        raise argparse.ArgumentTypeError("expected MINUTE:COMMAND")
+    return int(minute), order
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--colony", action="store_true")
+    mode.add_argument("--sols", type=int, choices=range(1, 15))
+    parser.add_argument("--seed", type=int, help="weather seed for --sols")
+    parser.add_argument("--at", type=timed_input, action="append", default=[], metavar="MINUTE:COMMAND",
+                        help="repeatable timed input for --sols, e.g. 1:grow or 1800:-sol")
+    args = parser.parse_args()
+    if (args.at or args.seed is not None) and not args.sols:
+        parser.error("--seed and --at require --sols")
     if not Gtk.init_check()[0]:
         sys.exit("No GTK display. For a headless run use cargo run -q -p settlement -- --trace")
-    if sys.argv[1:] not in ([], ["--colony"]):
-        sys.exit("Usage: ./ui/relay.py [--colony]")
-    window = Window(colony="--colony" in sys.argv)
+    settings = Schedule(sols=args.sols, inputs=args.at) if args.sols else None
+    if args.seed is not None:
+        settings.seed = args.seed
+    try:
+        window = Window(colony=args.colony, schedule=settings)
+    except subprocess.CalledProcessError as exc:
+        sys.exit(exc.returncode)
     window.show_all()
     Gtk.main()

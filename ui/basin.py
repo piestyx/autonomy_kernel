@@ -85,7 +85,7 @@ def robot(c, x, y, name, unit, direction, stride, selected):
     rect(c, -3, -32, 12, 6, BLACK, 2)
     rect(c, 1, -31, 6, 2, 0x73FDFF if unit.online else RED, 1)
     if unit.load != "Empty":
-        cargo = {"Battery": GOLD, "Fuse": 0xE7ACFF, "Ore": 0xC4743B, "Panel": MINT}[unit.load]
+        cargo = {"Battery": GOLD, "Fuse": 0xE7ACFF, "Ore": 0xC4743B, "Panel": MINT, "Food": 0xB0E875}[unit.load]
         rect(c, 5, -22, 14, 13, BLACK, 2)
         rect(c, 6, -21, 12, 10, cargo, 1)
         if unit.load == "Battery":

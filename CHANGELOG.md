@@ -8,6 +8,9 @@
 - [The second shift](docs/runs/second-shift.md) picks up after landing.
   Try building the garden first, cut the radio link and see how long it
   takes Earth to find out the pump has frozen.
+- [Long run](docs/runs/long-run.md) follows the same four robots for up
+  to 14 sols. Catch up in the journal, go back to a repair or ask the
+  crew to save power for the water supply overnight.
 - In the earlier grid experiments, a telemetry change due between two
   workers now stops the batch so the second worker gets a fresh decision.
 - A completion for one destination could previously authorise a move to

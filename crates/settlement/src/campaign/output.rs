@@ -1,0 +1,357 @@
+use super::*;
+use crate::worker::Action;
+use std::fmt::Write;
+
+fn input(value: &str) -> Result<(u16, Change), &'static str> {
+    let (t, s) = value.split_once(':').ok_or("expected minute:command")?;
+    let cmd = match s {
+        "secure" => Change::Order(Directive::Build(Priority::Secure)),
+        "grow" => Change::Order(Directive::Build(Priority::Grow)),
+        "guard" => Change::Order(Directive::Guard),
+        "normal" => Change::Order(Directive::Normal),
+        _ => match crate::parse_input(value)?.1 {
+            Input::Echo => Change::Echo,
+            Input::Service(u, online) => Change::Service(u, online),
+            _ => return Err("use grow, secure, guard, normal, echo or +/-worker"),
+        },
+    };
+    Ok((t.parse().map_err(|_| "invalid minute")?, cmd))
+}
+
+#[derive(PartialEq)]
+enum Output {
+    Journal,
+    Frames,
+    Trace,
+    Brief(u16),
+}
+
+fn parse(args: Vec<String>) -> Result<(Settings, Output), &'static str> {
+    let mut cfg = Settings {
+        sols: 0,
+        seed: 1,
+        lag: 9,
+        calm: false,
+        inputs: vec![],
+    };
+    let mut mode = Output::Journal;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or("missing option value");
+        match arg.as_str() {
+            "--sols" => cfg.sols = value()?.parse().map_err(|_| "invalid sol count")?,
+            "--seed" => cfg.seed = value()?.parse().map_err(|_| "expected unsigned seed")?,
+            "--lag" => cfg.lag = value()?.parse().map_err(|_| "invalid link delay")?,
+            "--at" => cfg.inputs.push(input(&value()?)?),
+            "--calm" => cfg.calm = true,
+            "--frames" if mode == Output::Journal => mode = Output::Frames,
+            "--trace" if mode == Output::Journal => mode = Output::Trace,
+            "--brief" if mode == Output::Journal => {
+                mode = Output::Brief(value()?.parse().map_err(|_| "invalid briefing minute")?)
+            }
+            _ => return Err("unknown or conflicting campaign option"),
+        }
+    }
+    if !(1..=14).contains(&cfg.sols) || cfg.lag > 20 {
+        return Err("expected 1..14 sols and 0..20 minutes of lag");
+    }
+    if matches!(mode, Output::Brief(t) if t > cfg.sols * SOL) {
+        return Err("briefing minute outside the run");
+    }
+    if cfg
+        .inputs
+        .iter()
+        .any(|&(t, cmd)| t == 0 || t > cfg.sols * SOL || (t == 1 && cmd == Change::Echo))
+    {
+        return Err("timed commands must fall inside the run, echo needs a previous minute");
+    }
+    Ok((cfg, mode))
+}
+
+fn name(site: Option<Site>) -> String {
+    site.map_or_else(|| "-".into(), |s| format!("{s:?}"))
+}
+
+fn faults(c: &Works) -> String {
+    if c.faults.is_empty() {
+        return "-".into();
+    }
+    c.faults
+        .iter()
+        .map(|f| format!("{:?}", f.site))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn frame(out: &mut String, w: &World, previous: Option<&World>, event: Option<&Event>) {
+    let c = w.tour();
+    let pantry = w.colony.as_ref().unwrap();
+    write!(out, "frame").unwrap();
+    for n in [
+        w.t,
+        w.water,
+        pantry.food + c.larder,
+        w.bank,
+        c.bank_limit(),
+        w.ore,
+        w.panels,
+        w.feed,
+        w.kiln,
+        c.daylight as u16,
+        c.dust,
+        c.blackout as u16,
+        c.link.seen,
+        c.lost,
+        c.repairs,
+        pantry.ration,
+        c.hungry,
+        c.harvested,
+        c.tank_limit(),
+        c.repair().map_or(0, |f| f.work),
+        c.residents,
+        c.larder,
+        c.guard as u16,
+        c.hold,
+    ] {
+        write!(out, "\t{n}").unwrap();
+    }
+    write!(
+        out,
+        "\t{:?}\t{}\t{}\t{}",
+        c.priority,
+        faults(c),
+        name(c.destination()),
+        c.link.pending(c.blackout)
+    )
+    .unwrap();
+    for u in CREW {
+        let r = w.robot(u);
+        let job = match w.job(u) {
+            Action::Weld(_) => "Weld".into(),
+            Action::Maintain(_) => "Repair".into(),
+            Action::Start(_) => "Start".into(),
+            a => crate::job(a),
+        };
+        write!(
+            out,
+            "\t{:?}:{}:{:?}:{}:{}:{job}",
+            r.pos.road, r.pos.offset, r.load, r.energy, r.online as u8
+        )
+        .unwrap();
+    }
+    out.push('\n');
+    for (i, lot) in c.lots.iter().enumerate() {
+        if previous.is_some_and(|p| p.tour().lots[i] == *lot) {
+            continue;
+        }
+        let stage = if lot.online {
+            3
+        } else if lot.built == COST[i] {
+            2
+        } else {
+            u8::from(lot.built > 0)
+        };
+        writeln!(
+            out,
+            "site\t{:?}\t{stage}\t{}\t{}\t{}\t{}",
+            SITES[i], lot.built, COST[i], lot.stock, lot.weld
+        )
+        .unwrap();
+    }
+    if let Some(e) = event {
+        for (channel, text) in &e.notes {
+            writeln!(out, "note\t{channel:?}\t{text}").unwrap();
+        }
+    }
+}
+
+fn journal(out: &mut String, frames: &[World], events: &[Event], trace: bool) {
+    for (day, sol) in events.chunks_exact(SOL as usize).enumerate() {
+        let start = &frames[day * SOL as usize];
+        let end = &frames[(day + 1) * SOL as usize];
+        let a = start.tour();
+        let b = end.tour();
+        let installed: u16 = b
+            .lots
+            .iter()
+            .zip(a.lots)
+            .map(|(new, old)| new.built - old.built)
+            .sum();
+        let ration = |w: &World| w.colony.as_ref().unwrap().ration;
+        writeln!(out,
+            "Sol {} · panels fitted {} · food grown {} · {} min offline · repairs {} · water cuts {} · missed meals {}",
+            day + 1, installed, b.harvested - a.harvested, b.lost - a.lost,
+            b.repairs - a.repairs, ration(end) - ration(start), b.hungry - a.hungry
+        ).unwrap();
+        for e in sol {
+            for (ch, msg) in &e.notes {
+                if trace
+                    || matches!(
+                        ch,
+                        Channel::Gate
+                            | Channel::Local
+                            | Channel::Mars
+                            | Channel::Risk
+                            | Channel::Grid
+                            | Channel::Policy
+                            | Channel::Lab
+                            | Channel::Link
+                    )
+                {
+                    writeln!(out, "  T{:05} {ch:?}   {msg}", e.t).unwrap();
+                }
+            }
+        }
+        writeln!(
+            out,
+            "  Water {} · food {} · ore {} · next {} · fault {}",
+            end.water,
+            end.colony.as_ref().unwrap().food + b.larder,
+            end.ore,
+            name(b.destination()),
+            faults(b)
+        )
+        .unwrap();
+    }
+}
+
+// Give the adviser just the last delivered sample, our outbound orders
+// and messages actually received on Earth. No seed or final fingerprint.
+fn brief(lag: u16, sample: &World, history: &[Event]) -> String {
+    let t = history.len();
+    let c = sample.tour();
+    let pantry = sample.colony.as_ref().unwrap();
+    let mut out = format!(
+        "HQ T{t} · Earth control · {} min one way · last sample T{} ({} min old)\n",
+        lag,
+        sample.t,
+        t - usize::from(sample.t)
+    );
+    writeln!(
+        out,
+        "Support {} residents and open six sites. Two can land at minute 800 each sol, up to 12.",
+        c.residents
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "Sol {} · minute {} of {SOL} · dusk after {DAY} · dust {}",
+        sample.t.saturating_sub(1) / SOL + 1,
+        sample.t - sample.t.saturating_sub(1) / SOL * SOL,
+        c.dust
+    )
+    .unwrap();
+    writeln!(
+        out,
+        "Water {} ({} protected) · food {} at garden, {} at quarters · power {}/{} · panels {}",
+        sample.water,
+        FLOOR,
+        pantry.food,
+        c.larder,
+        sample.bank,
+        c.bank_limit(),
+        sample.panels
+    )
+    .unwrap();
+    writeln!(out, "Plan {:?} · guard {} · next {} · sites open {}/6 · faults {} · water cuts {} · missed meals {}",
+        c.priority, if c.guard {"on"} else {"off"}, name(c.destination()),
+        c.lots.iter().filter(|l| l.online).count(), faults(c), pantry.ration, c.hungry).unwrap();
+    for u in CREW {
+        let r = sample.robot(u);
+        writeln!(
+            out,
+            "  {u:?} · {} · {:?} · {} power",
+            crate::job(sample.job(u)),
+            r.load,
+            r.energy
+        )
+        .unwrap();
+    }
+    let recent: Vec<_> = history
+        .iter()
+        .rev()
+        .flat_map(|e| {
+            e.notes
+                .iter()
+                .rev()
+                .filter_map(move |(ch, msg)| (*ch == Channel::Earth).then_some((e.t, msg)))
+        })
+        .take(3)
+        .collect();
+    for (minute, msg) in recent.into_iter().rev() {
+        writeln!(out, "Received T{minute} · {msg}").unwrap();
+    }
+    for e in history.iter().skip(usize::from(sample.t)) {
+        for input in &e.inputs {
+            if let Change::Order(p) = input {
+                writeln!(out, "Sent since sample · T{} {}", e.t, p.label()).unwrap();
+            }
+        }
+    }
+    out.push_str("Wait or send an order. Orders expire after 60 min.\n  secure · stores first    grow · nursery first    guard · protect night water    normal · cancel guard\n");
+    out
+}
+
+pub fn execute(args: Vec<String>) -> Result<String, &'static str> {
+    let (cfg, mode) = parse(args)?;
+    let start = foundation()?;
+    let mut out = String::new();
+    if let Output::Brief(t) = mode {
+        let (events, frames) = run(&cfg, Authority::Earth, &start)?;
+        let seen = frames[usize::from(t)].tour().link.seen;
+        return Ok(brief(
+            cfg.lag,
+            &frames[usize::from(seen)],
+            &events[..usize::from(t)],
+        ));
+    }
+    let view = mode == Output::Frames;
+    if view {
+        writeln!(out, "tour\t{SOL}\t{}\t{CAPACITY}\t{FLOOR}", cfg.sols).unwrap();
+        for site in [Mine, Pump, Relay, Garden, Still, Solar, Hab]
+            .into_iter()
+            .chain(SITES)
+        {
+            writeln!(out, "road\t{site:?}\t{}", site.distance()).unwrap();
+        }
+    } else {
+        writeln!(
+            out,
+            "Kestrel Basin · {} {} of {SOL} min · seed {} · {} min one way",
+            cfg.sols,
+            if cfg.sols == 1 { "sol" } else { "sols" },
+            cfg.seed,
+            cfg.lag
+        )
+        .unwrap();
+    }
+    for branch in [Authority::Local, Authority::Earth] {
+        let (events, frames) = run(&cfg, branch, &start)?;
+        let mut stream = format!("branch\t{branch:?}\n");
+        for (i, w) in frames.iter().enumerate() {
+            let prev = i.checked_sub(1);
+            frame(
+                &mut stream,
+                w,
+                prev.map(|n| &frames[n]),
+                prev.map(|n| &events[n]),
+            );
+        }
+        let fp = autonomy_core::fingerprint_lines(&stream);
+        if view {
+            out.push_str(&stream);
+            writeln!(out, "verified\t{fp}").unwrap();
+        } else {
+            let w = frames.last().unwrap();
+            let c = w.tour();
+            let pantry = w.colony.as_ref().unwrap();
+            writeln!(out,
+                "\n{branch:?} · sites={}/6 residents={} food={} water={} repairs={} outage={} cuts={} missed={} replay=ok {fp}",
+                c.lots.iter().filter(|l| l.online).count(), c.residents, pantry.food + c.larder,
+                w.water, c.repairs, c.lost, pantry.ration, c.hungry
+            ).unwrap();
+            journal(&mut out, &frames, &events, mode == Output::Trace);
+        }
+    }
+    Ok(out)
+}

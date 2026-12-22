@@ -53,6 +53,29 @@ minute’s immutable replay frame. The brief only looks at the last
 frame HQ received, so a failure you’ve scheduled for later can’t
 give the answer away.
 
+## The next morning
+
+[Long run](../runs/long-run.md) starts with the same local T392 handover
+for both crews. The [reducer](../../crates/settlement/src/campaign/mod.rs)
+resets the clock, opens a seam of ore and takes one minute at a time.
+The weather depends on the seed and the minute. Only the current weather
+reaches the crew. Repairs need permission, a worker on site, a spare and
+power. A new failure can interrupt work on an older one.
+
+The [radio](../../crates/settlement/src/campaign/radio.rs) stops in a
+blackout. The repair permit names the incident by the minute it began.
+Late permission for an old leak can’t release a spare for a new one.
+The night order works differently. Once it arrives, the
+[crew](../../crates/settlement/src/campaign/crew.rs) can hold back
+power every evening until Earth cancels. The estimate uses the water
+in the tank, the number of residents and the draws still due overnight.
+
+The [journal](../../ui/tour.py) indexes both replays in memory. Adding
+a sol runs Rust again with the same inputs and a later end time.
+The [CLI tests](../../crates/settlement/tests/sols.rs) check that even
+an order in flight survives that change. The [balance tests](../../crates/settlement/src/campaign/tests.rs)
+account for water, food, materials and energy each minute.
+
 ## What the window knows
 
 [The viewer](../../ui/mission.py) runs the Rust binary locally and reads
@@ -107,6 +130,7 @@ cargo test
 cargo clippy --all-targets --all-features -- -D warnings
 cargo run -q -p settlement -- --sweep
 cargo run -q -p settlement -- --colony --rehearse
+cargo run -q -p settlement -- --sols 7 --seed 7 --at 1:grow --at 3500:guard
 /usr/bin/python3 -m unittest discover -s ui -v
 (cd adapters/beam && mix format --check-formatted && mix test)
 git diff --check

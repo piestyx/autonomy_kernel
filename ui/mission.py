@@ -122,10 +122,12 @@ class Mission:
 
 
 class Player:
+    loader = Mission
+
     def __init__(self, settings=None):
         self.settings = settings or Settings()
         self.settings.inputs = list(self.settings.inputs)
-        self.mission = Mission(self.settings)
+        self.mission = self.loader(self.settings)
         self.branch = "Local"
         self.time = float(self.mission.start)
         self.speed = 2 if self.settings.colony else 1
@@ -183,7 +185,7 @@ class Player:
 
     def adjust(self, key, value):
         setattr(self.settings, key, value)
-        self.mission = Mission(self.settings)
+        self.mission = self.loader(self.settings)
         self.seek(self.now.t)
 
     def intervene(self, cmd):
@@ -195,11 +197,11 @@ class Player:
                 # revision already reported to Earth on the selected branch.
                 cmd = f"{cmd}/{self.now.known}/{t+30}"
             self.settings.inputs.append((t, cmd))
-            self.mission = Mission(self.settings)
+            self.mission = self.loader(self.settings)
             self.seek(t)
 
     def undo(self):
         if self.settings.inputs:
             t, _ = self.settings.inputs.pop()
-            self.mission = Mission(self.settings)
+            self.mission = self.loader(self.settings)
             self.seek(min(self.now.t, t - 1))

@@ -7,6 +7,9 @@ I thought I’d be watching Ada again. I ended up watching the two clocks.
 It’s T221 on Mars. The pump’s been out for 26 minutes. The last reading
 I’ve got on Earth is from T180. As far as I know, everything’s fine.
 
+If you’d like to leave the crew working for a few days, try
+[Long run](long-run.md) after this.
+
 ## Try it
 
 Pick **Second shift** in [Red Relay](red-relay.md) or run
