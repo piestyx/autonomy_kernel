@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://piestyx.dev/projects/autonomy-kernel/"><img src="docs/large/autonomy-kernel-dark.png" width="96" height="96" alt="Autonomy Kernel on piestyx.dev"></a>
+  <a href="https://piestyx.dev/projects/autonomy-kernel/"><img src="docs/large/autonomy-kernel.png" width="96" height="96" alt="Autonomy Kernel on piestyx.dev"></a>
 </p>
 
 <h1 align="center">Autonomy Kernel</h1>
